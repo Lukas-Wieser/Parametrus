@@ -819,3 +819,50 @@ namespace Parametrus.Bridge
         }
     }
 }
+
+namespace Nodus.Bridge
+{
+    /// <summary>Shows polylines as coloured tubes in the host program (results of an analysis, any other lines). One object per colour.</summary>
+    public abstract class BridgeLinesNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()
+    {
+        protected override void DefinePorts()
+        {
+            AddInput<Polyline3>("Polylines", "P", "Polylines to show (mm)", Access.List);
+            AddInput<string>("Colours", "C", "One colour per polyline: #RRGGBB (missing = grey)", Access.List, null, optional: true);
+            AddInput<double>("Width", "W", "Tube diameter (mm)", Access.Item, 40.0);
+            AddInput<string>("Name", "N", "Name of this set of lines; showing again replaces it", Access.Item, "Lines");
+            AddInput<bool>("Run", "Run", "Show when true, remove when false", Access.Item, true);
+            AddOutput<int>("Objects", "O", "Number of objects created");
+        }
+
+        protected override void Solve(SolveAccess da)
+        {
+            var lines = da.GetList<Polyline3>(0);
+            if (lines.Count == 0) { da.Warn("No polylines."); return; }
+            if (!Require(da)) return;
+            var name = da.Get<string>(3);
+            var owner = Id.ToString();
+            try
+            {
+                if (!da.GetOrDefault(4, true)) { Call("lines.clear", new JsonObject { ["owner"] = owner, ["name"] = name }); return; }
+                var pls = new JsonArray();
+                foreach (var l in lines)
+                    pls.Add(new JsonArray(l.Points.Select(p => (JsonNode)new JsonArray(p.X, p.Y, p.Z)).ToArray()));
+                var cols = new JsonArray(da.GetList<string>(1).Select(c => (JsonNode)c).ToArray());
+                var r = Call("lines.show", new JsonObject { ["owner"] = owner, ["name"] = name, ["polylines"] = pls, ["colors"] = cols, ["width"] = da.Get<double>(2) });
+                da.Set(0, (int)(r?["objects"]?.GetValue<double>() ?? 0));
+            }
+            catch (BridgeException ex) { da.Error(Connection.AppName + ": " + ex.Message); }
+        }
+
+        public override void OnRemoved(NodeGraph graph)
+        {
+            try { if (Connection.IsConnected) Call("lines.clear", new JsonObject { ["owner"] = Id.ToString() }); } catch { }
+        }
+
+        protected override void AfterSolve()
+        {
+            try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
+        }
+    }
+}

@@ -117,6 +117,33 @@ namespace Parametrus.Blender.Tests
         private static string Errors(Node n) => string.Join(" | ", n.Messages.Select(m => m.ToString()));
 
         [Fact]
+        public void ShowLines_CreatesOneObjectPerColour_AndReplacesThem()
+        {
+            if (!Available()) return;
+            var g = new NodeGraph();
+            var n = g.Add(new BlLinesNode());
+            var lines = new[]
+            {
+                new Polyline3(new[] { new Point3(0, 0, 0), new Point3(1000, 0, 0), new Point3(2000, 0, 100) }),
+                new Polyline3(new[] { new Point3(0, 500, 0), new Point3(2000, 500, 0) }),
+                new Polyline3(new[] { new Point3(0, 1000, 0), new Point3(2000, 1000, 0) }),
+            };
+            Set(n, "Polylines", lines);
+            Set(n, "Colours", new[] { "#FF0000", "#00FF00", "#FF0000" });
+            g.Solve();
+            Assert.Equal(2, (int)n.Outputs[0].Data.FirstItem);                      // red and green
+            int Curves() => ((JsonArray)Call("python", new JsonObject { ["code"] = "result = [o.name for o in bpy.data.collections['Nodus Results'].objects]" })).Count;
+            Assert.Equal(2, Curves());
+            n.Expire();
+            g.Solve();                                                              // same node again: replaced, not added
+            Assert.Equal(2, Curves());
+            Set(n, "Run", false);
+            n.Expire();
+            g.Solve();
+            Assert.Equal(0, Curves());
+        }
+
+        [Fact]
         public void BeamIsCreatedThenUpdatedInPlace()
         {
             if (!Available()) return;

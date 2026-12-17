@@ -32,7 +32,7 @@ from mathutils import Matrix, Vector
 from . import profiles
 from . import ifc as parametrus_ifc
 
-VERSION = "0.8.13"
+VERSION = "0.8.14"
 DEFAULT_PORT = 47801
 COLLECTION = "Parametrus"
 _server = None
@@ -751,6 +751,76 @@ def save_doc(a):
     return doc_info(a)
 
 
+RESULTS_COLLECTION = "Nodus Results"
+
+
+def _rgba(c):
+    """'#RRGGBB' / '#AARRGGBB' text or 0xAARRGGBB number -> (r, g, b, a) 0..1 (sRGB values as typed)."""
+    if isinstance(c, str):
+        c = int(c.lstrip("#"), 16) | (0xFF000000 if len(c.lstrip("#")) <= 6 else 0)
+    c = int(c)
+    return (((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0, ((c >> 24) & 255) / 255.0 or 1.0)
+
+
+def show_lines(a):
+    """Draws polylines as tubes in the collection "Nodus Results", one object per colour (viewport colour = material
+    colour). args: name (set of lines; the same name replaces the earlier one), polylines [[[x, y, z] mm, ...], ...],
+    colors (one per polyline), width (tube diameter, mm), owner. Result: {"objects": n, "polylines": m}."""
+    name = a.get("name") or "Lines"
+    owner = a.get("owner") or name
+    sc = scene()
+    coll = bpy.data.collections.get(RESULTS_COLLECTION)
+    if coll is None:
+        coll = bpy.data.collections.new(RESULTS_COLLECTION)
+    if coll.name not in sc.collection.children:
+        sc.collection.children.link(coll)
+    for o in list(coll.objects):
+        if o.get(OWNER) == owner:
+            _remove(o)
+    lines = a.get("polylines") or []
+    colors = a.get("colors") or []
+    groups = {}
+    for i, pl in enumerate(lines):
+        c = colors[i] if i < len(colors) else "#808080"
+        groups.setdefault(_rgba(c), []).append(pl)
+    width = float(a.get("width") or 40.0) * S
+    n = 0
+    for rgba, pls in groups.items():
+        cu = bpy.data.curves.new("%s %02X%02X%02X" % (name, *[int(round(v * 255)) for v in rgba[:3]]), "CURVE")
+        cu.dimensions = "3D"
+        cu.bevel_depth = width / 2
+        cu.bevel_resolution = 2
+        for pl in pls:
+            if len(pl) < 2:
+                continue
+            sp = cu.splines.new("POLY")
+            sp.points.add(len(pl) - 1)
+            for k, pt in enumerate(pl):
+                v = V(pt)
+                sp.points[k].co = (v.x, v.y, v.z, 1.0)
+        mat = bpy.data.materials.new(cu.name)
+        mat.diffuse_color = rgba
+        cu.materials.append(mat)
+        o = bpy.data.objects.new(cu.name, cu)
+        o.color = rgba
+        o[OWNER] = owner
+        coll.objects.link(o)
+        n += 1
+    return {"objects": n, "polylines": len(lines)}
+
+
+def clear_lines(a):
+    owner = a.get("owner") or a.get("name") or "Lines"
+    coll = bpy.data.collections.get(RESULTS_COLLECTION)
+    n = 0
+    if coll is not None:
+        for o in list(coll.objects):
+            if o.get(OWNER) == owner:
+                _remove(o)
+                n += 1
+    return n
+
+
 COMMANDS = {
     "ping": lambda a: {"bridge": VERSION, "blender": bpy.app.version_string, "gui": not bpy.app.background, "doc": doc_info(a), "scale": S},
     "doc.info": doc_info,
@@ -772,6 +842,8 @@ COMMANDS = {
     "exists": lambda a: [find(n) is not None for n in a.get("names", [])],
     "python": run_python,
     "selection": selection,
+    "lines.show": show_lines,
+    "lines.clear": clear_lines,
 }
 
 
