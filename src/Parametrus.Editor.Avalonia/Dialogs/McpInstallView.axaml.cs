@@ -110,7 +110,7 @@ namespace Parametrus.Editor.Avalonia
             var s = Settings;
             if (!string.IsNullOrEmpty(s.Root) && !Directory.Exists(s.Root)) { MessageText.Text = "The folder does not exist: " + s.Root; return; }
             var r = McpInstaller.Install(c, _launch, s);
-            MessageText.Text = r.Message;
+            MessageText.Text = r.Message + (r.Ok ? "\nRestart " + c.Name + " now - it connects to Parametrus only after a restart." : "");
             Refresh();
         }
 
