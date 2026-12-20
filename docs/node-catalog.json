@@ -601,6 +601,23 @@
       "state": {"deleteOnRemove": "1", "objects": ""}
     },
     {
+      "id": "blender.view.lines",
+      "name": "Show Lines",
+      "category": "Blender",
+      "subcategory": "Display",
+      "description": "Shows polylines as coloured tubes in Blender (e.g. analysis results coloured by utilization, from any host program's model). One object per colour in the collection 'Parametrus Results'.",
+      "keywords": "display result colour deformed lines tube overlay",
+      "host": "blender",
+      "inputs": [
+        {"index": 0, "name": "Polylines", "type": "polyline", "access": "list", "required": true, "description": "Polylines to show (mm)"},
+        {"index": 1, "name": "Colours", "type": "text", "tag": "str", "access": "list", "optional": true, "description": "One colour per polyline: #RRGGBB (missing = grey)"},
+        {"index": 2, "name": "Width", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "40"}, "description": "Tube diameter (mm)"},
+        {"index": 3, "name": "Name", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "Lines"}, "description": "Name of this set of lines; showing again replaces it"},
+        {"index": 4, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Show when true, remove when false"}
+      ],
+      "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created"}]
+    },
+    {
       "id": "core.component.input",
       "name": "Component Input",
       "category": "Params",
