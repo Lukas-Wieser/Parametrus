@@ -20,6 +20,8 @@ namespace Parametrus.Editor.Avalonia
     public partial class McpInstallView : UserControl
     {
         private const string RootKey = "mcp.root", ModeKey = "mcp.mode", ReadOnlyKey = "mcp.readonly", ScriptsKey = "mcp.scripts";
+        /// <summary>Setting "mcp.autoconnect" = "1": the editor connects detected AI programs and repairs outdated entries at start.</summary>
+        public const string AutoConnectKey = "mcp.autoconnect";
         private McpLaunch _launch;
         private bool _loading = true;
 
@@ -31,6 +33,19 @@ namespace Parametrus.Editor.Avalonia
             ModeBox.SelectedIndex = AvaloniaEditor.ReadSetting(ModeKey) == "direct" ? 1 : 0;
             ReadOnlyBox.IsChecked = AvaloniaEditor.ReadSetting(ReadOnlyKey) == "1";
             ScriptsBox.IsChecked = AvaloniaEditor.ReadSetting(ScriptsKey) == "1";
+            AutoConnectBox.IsChecked = AvaloniaEditor.ReadSetting(AutoConnectKey) == "1";
+            AutoConnectBox.IsCheckedChanged += (s, e) =>
+            {
+                if (_loading) return;
+                AvaloniaEditor.WriteSetting(AutoConnectKey, AutoConnectBox.IsChecked == true ? "1" : "0");
+                // switching it on connects right away
+                if (AutoConnectBox.IsChecked == true && _launch.Found)
+                {
+                    var r = McpInstaller.AutoConnect(_launch, Settings);
+                    MessageText.Text = r.Count == 0 ? "Nothing to do: every AI program found here is connected." : string.Join("\n", r.Select(x => x.Message));
+                    Refresh();
+                }
+            };
             RootBox.TextChanged += (s, e) => Changed();
             ModeBox.SelectionChanged += (s, e) => Changed();
             ReadOnlyBox.IsCheckedChanged += (s, e) => Changed();

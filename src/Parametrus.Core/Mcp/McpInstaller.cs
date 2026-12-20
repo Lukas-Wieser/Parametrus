@@ -214,6 +214,53 @@ namespace Parametrus.Core.Mcp
             }, "Parametrus connected to " + client.Name + ".");
         }
 
+        /// <summary>
+        /// Automatic reconnect: when the client's "parametrus" entry starts another file than this installation's server (the program
+        /// was updated or moved, so the client could no longer start it), the start command is replaced. The options (folder,
+        /// apply mode, read-only, scripts) of the entry stay as they are. A client without an entry is left alone (removed on purpose).
+        /// </summary>
+        public static McpResult Repair(McpClient client, McpLaunch launch)
+        {
+            if (launch == null || !launch.Found) return Fail("The MCP server (parametrus-mcp) was not found.");
+            if (Status(client, launch) != McpStatus.Outdated) return new McpResult { Ok = true, Message = client.Name + ": already up to date." };
+            return Edit(client, root =>
+            {
+                var entry = (root[ServersKey] as JsonObject)?[ServerName] as JsonObject;
+                if (entry == null) return false;
+                var old = (entry["args"] as JsonArray)?.Select(a => (string)a).ToList() ?? new List<string>();
+                // the start arguments (a dll path) come before the first option
+                var options = old.SkipWhile(a => a == null || !a.StartsWith("--", StringComparison.Ordinal)).ToList();
+                var args = new JsonArray();
+                foreach (var a in launch.Args) args.Add(a);
+                foreach (var a in options) args.Add(a);
+                entry["command"] = launch.Command;
+                entry["args"] = args;
+                return true;
+            }, "Parametrus reconnected in " + client.Name + " (restart it to use the new server).");
+        }
+
+        /// <summary>Repairs every client with an outdated entry; returns the results of the clients that were changed or failed.</summary>
+        public static IReadOnlyList<McpResult> RepairAll(McpLaunch launch, Paths p = null) =>
+            Clients(p).Where(c => Status(c, launch) == McpStatus.Outdated).Select(c => Repair(c, launch)).ToList();
+
+        /// <summary>
+        /// Automatic connect on startup: every detected client without an entry is connected with <paramref name="s"/>, every client whose
+        /// entry points to another server file is repaired (options kept). Clients that are not installed or have an unreadable file are skipped.
+        /// Returns the results of the clients that were changed or failed.
+        /// </summary>
+        public static IReadOnlyList<McpResult> AutoConnect(McpLaunch launch, McpSettings s, Paths p = null)
+        {
+            var results = new List<McpResult>();
+            if (launch == null || !launch.Found) return results;
+            foreach (var c in Clients(p))
+            {
+                var st = Status(c, launch);
+                if (st == McpStatus.Outdated) results.Add(Repair(c, launch));
+                else if (st == McpStatus.NotInstalled && c.Detected) results.Add(Install(c, launch, s));
+            }
+            return results;
+        }
+
         /// <summary>Removes the "parametrus" entry.</summary>
         public static McpResult Remove(McpClient client)
         {

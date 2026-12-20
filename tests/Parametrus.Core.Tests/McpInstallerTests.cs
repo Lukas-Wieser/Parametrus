@@ -96,6 +96,41 @@ namespace Parametrus.Core.Tests
         }
 
         [Fact]
+        public void Repair_points_an_outdated_entry_to_the_new_server_and_keeps_its_options()
+        {
+            var c = Desktop();
+            McpInstaller.Install(c, Launch("/old/parametrus-mcp"), new McpSettings { Root = "/graphs", ApplyMode = "direct", ReadOnly = true });
+            var r = McpInstaller.RepairAll(Launch("/new/parametrus-mcp"), P());
+            Assert.Single(r);
+            Assert.True(r[0].Ok);
+            Assert.Equal(McpStatus.Installed, McpInstaller.Status(c, Launch("/new/parametrus-mcp")));
+            var text = File.ReadAllText(c.ConfigPath);
+            Assert.Contains("/graphs", text);
+            Assert.Contains("direct", text);
+            Assert.Contains("--read-only", text);
+            Assert.Empty(McpInstaller.RepairAll(Launch("/new/parametrus-mcp"), P()));
+        }
+
+        [Fact]
+        public void Repair_does_not_add_the_entry_to_a_client_without_one()
+        {
+            var c = Desktop();
+            Assert.Empty(McpInstaller.RepairAll(Launch(), P()));
+            Assert.False(File.Exists(c.ConfigPath));
+        }
+
+        [Fact]
+        public void AutoConnect_connects_detected_clients_and_skips_missing_ones()
+        {
+            var c = Desktop();
+            Directory.CreateDirectory(Path.GetDirectoryName(c.ConfigPath)); // Claude Desktop is "installed", the others are not
+            var r = McpInstaller.AutoConnect(Launch(), new McpSettings { Root = "/graphs" }, P());
+            Assert.Single(r);
+            Assert.Equal(McpStatus.Installed, McpInstaller.Status(c, Launch()));
+            Assert.Empty(McpInstaller.AutoConnect(Launch(), new McpSettings(), P())); // second start: nothing to do
+        }
+
+        [Fact]
         public void Status_reports_a_moved_program_as_outdated()
         {
             var c = Desktop();

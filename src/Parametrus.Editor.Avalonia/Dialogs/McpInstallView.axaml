@@ -28,6 +28,8 @@
     <CheckBox x:Name="ReadOnlyBox" Content="Read only: the agent can look and check, but not change files" />
     <CheckBox x:Name="ScriptsBox" Content="Allow the agent to run graphs with script nodes (C#/Python code runs with your rights)" />
 
+    <CheckBox x:Name="AutoConnectBox" Content="Connect automatically on startup: when Parametrus starts, connect the AI programs found on this computer and fix entries that point to an old location of the server (after an update)" />
+
     <TextBlock Text="Connect to" FontWeight="SemiBold" Margin="0,6,0,0" />
     <StackPanel x:Name="ClientList" Spacing="4" />
     <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
