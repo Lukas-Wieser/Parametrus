@@ -307,4 +307,87 @@ namespace Parametrus.Agent.Tests
             }
         }
     }
+
+    public class LiveTests
+    {
+        private sealed class FakeEditor : ILiveEditor
+        {
+            public string Text, File; public bool Enabled = true; public string LastReason;
+            public LiveState Info() => new LiveState { Enabled = Enabled, File = File };
+            public string Get() => Text;
+            public string Set(string text, string reason, string expectHash)
+            {
+                if (expectHash != Parametrus.Core.Mcp.LiveEditor.Hash(Text)) throw new ToolException("changed");
+                Text = text; LastReason = reason; return "solved in the editor";
+            }
+        }
+
+        private const string Empty = "{\"format\":\"parametrus-graph\",\"version\":1,\"nodes\":[],\"wires\":[]}";
+
+        private static JsonObject Patch(bool apply, string token = null)
+        {
+            var o = JsonNode.Parse("{\"ops\":[{\"op\":\"add_node\",\"type\":\"std.math.add\",\"id\":\"a\",\"x\":0,\"y\":0}]}") as JsonObject;
+            if (apply) o["apply"] = true;
+            if (token != null) o["proposal"] = token;
+            return o;
+        }
+
+        [Fact]
+        public void Without_a_file_the_tools_work_on_the_project_open_in_the_editor()
+        {
+            using (var d = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty, File = Path.Combine(d.Path, "open.prmtrs") };
+                var opt = new AgentOptions { Live = live, Mode = ApplyMode.Direct };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                Assert.Equal("running", (string)t.Call("editor_info", null)["editor"]);
+                Assert.Equal(0, (int)t.Call("graph_get", new JsonObject())["node_count"]);
+                var r = t.Call("graph_patch", Patch(true));
+                Assert.True((bool)r["applied"]);
+                Assert.True((bool)r["live"]);
+                Assert.Equal("solved in the editor", (string)r["editor"]);
+                Assert.Contains("std.math.add", live.Text);
+                Assert.False(File.Exists(live.File));                       // the file on disk is not touched: the user saves
+                Assert.Equal(1, (int)t.Call("graph_get", new JsonObject())["node_count"]);
+                Assert.True(GraphHistory.List(live.File).Count >= 2);        // version before and after
+            }
+        }
+
+        [Fact]
+        public void Live_project_is_allowed_outside_the_folders_but_other_files_are_not()
+        {
+            using (var d = new TempDir())
+            using (var other = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty, File = Path.Combine(other.Path, "open.prmtrs") };
+                var opt = new AgentOptions { Live = live };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                Assert.Equal(0, (int)t.Call("graph_get", new JsonObject { ["file"] = live.File })["node_count"]);
+                File.WriteAllText(Path.Combine(other.Path, "x.prmtrs"), Empty);
+                Assert.Throws<ToolException>(() => t.Call("graph_get", new JsonObject { ["file"] = Path.Combine(other.Path, "x.prmtrs") }));
+            }
+        }
+
+        [Fact]
+        public void Propose_mode_and_switched_off_live_access_are_respected()
+        {
+            using (var d = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty, File = null };   // never saved
+                var opt = new AgentOptions { Live = live };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                Assert.Throws<ToolException>(() => t.Call("graph_patch", Patch(true)));        // needs a proposal first
+                var token = (string)t.Call("graph_patch", Patch(false))["proposal"];
+                Assert.Equal(Empty, live.Text);
+                var r = t.Call("graph_patch", Patch(true, token));
+                Assert.True((bool)r["applied"]);
+                Assert.Contains("Ctrl+Z", (string)r["undo"]);
+                live.Enabled = false;
+                Assert.Throws<ToolException>(() => t.Call("graph_get", new JsonObject()));     // no file, no live access
+            }
+        }
+    }
 }

@@ -97,7 +97,23 @@ namespace Parametrus.Editor.Avalonia
             timer.Tick += (s, e) => { UpdateHostStatus(); UpdateMcpStatus(); };
             timer.Start();
             UpdateMcpStatus();
-            Opened += (s, e) => { UpdateHostStatus(); _canvas.Focus(); _ = AutoCheckForUpdate(); };
+            Opened += (s, e) => { UpdateHostStatus(); _canvas.Focus(); _ = AutoCheckForUpdate(); AutoConnectAgents(); };
+        }
+
+        /// <summary>Setting "connect automatically": connects the AI programs found here and repairs outdated entries (once per start, off the UI thread).</summary>
+        private void AutoConnectAgents()
+        {
+            if (AvaloniaEditor.ScreenshotFile != null || AvaloniaEditor.ReadSetting(McpInstallView.AutoConnectKey) != "1") return;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    var launch = Parametrus.Core.Mcp.McpInstaller.Locate(AppContext.BaseDirectory);
+                    var r = Parametrus.Core.Mcp.McpInstaller.AutoConnect(launch, McpInstallView.LoadSettings());
+                    if (r.Count > 0) Dispatcher.UIThread.Post(() => StatusText.Text = string.Join(" ", r.Select(x => x.Message)));
+                }
+                catch (Exception) { /* never block the start */ }
+            });
         }
 
         private Parametrus.Core.Update.UpdateInfo _update;
@@ -329,6 +345,56 @@ namespace Parametrus.Editor.Avalonia
                 }
                 solve.Items.Add(hostMenu);
             }
+        }
+
+        // ---------------- live access for AI agents (named pipe, see Parametrus.Core.Mcp.LiveEditorServer)
+
+        private Parametrus.Core.Mcp.LiveEditorServer _live;
+
+        /// <summary>Starts the live service: an AI agent (MCP server) can read and change the open project while the editor runs.</summary>
+        public void StartLiveService()
+        {
+            if (_live != null) return;
+            _live = new Parametrus.Core.Mcp.LiveEditorServer(new LiveHost(this));
+            _live.Start();
+            Closed += (s, e) => _live.Dispose();
+        }
+
+        private sealed class LiveHost : Parametrus.Core.Mcp.ILiveEditorHost
+        {
+            private readonly MainWindow _w;
+            public LiveHost(MainWindow w) { _w = w; }
+            private static T OnUi<T>(Func<T> f) => Dispatcher.UIThread.CheckAccess() ? f() : Dispatcher.UIThread.InvokeAsync(f).GetAwaiter().GetResult();
+            public Parametrus.Core.Mcp.LiveDocInfo GetInfo() => OnUi(() => new Parametrus.Core.Mcp.LiveDocInfo
+                { Enabled = McpInstallView.LiveAllowed, File = _w._file, Dirty = _w._canvas.IsDirty, Solving = _w._canvas.IsSolving });
+            public string GetText() => OnUi(() => GraphSerializer.Serialize(_w._canvas.Graph));
+            public Parametrus.Core.Mcp.LiveApplyResult Apply(string text, string reason, string expectHash) => OnUi(() => _w.ApplyFromAgent(text, reason, expectHash));
+        }
+
+        /// <summary>An agent replaced the open graph (UI thread). Undo (Ctrl+Z) takes it back.</summary>
+        public Parametrus.Core.Mcp.LiveApplyResult ApplyFromAgent(string text, string reason, string expectHash)
+        {
+            if (!McpInstallView.LiveAllowed) return new Parametrus.Core.Mcp.LiveApplyResult { Error = "Live access is switched off in the editor." };
+            if (expectHash != null && Parametrus.Core.Mcp.LiveEditor.Hash(GraphSerializer.Serialize(_canvas.Graph)) != expectHash)
+                return new Parametrus.Core.Mcp.LiveApplyResult { Error = "The graph in the editor changed since you read it (the user is working in it). Read it again with graph_get and repeat the change." };
+            LoadResult res;
+            try { res = GraphSerializer.Deserialize(text); }
+            catch (Exception ex) { return new Parametrus.Core.Mcp.LiveApplyResult { Error = "The editor could not load the graph: " + ex.Message }; }
+            if (res?.Graph == null) return new Parametrus.Core.Mcp.LiveApplyResult { Error = "The editor could not load the graph." };
+
+            // script code the agent wrote or changed does not run before the user allows it (right click > Allow this script to run)
+            var oldCode = FindScripts(_canvas.Graph).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().Code);
+            int blocked = 0;
+            foreach (var sn in FindScripts(res.Graph))
+                if (!oldCode.TryGetValue(sn.Id, out var c) || c != sn.Code) { sn.Blocked = true; blocked++; }
+
+            int writers = CountModelWriters(res.Graph);
+            bool solve = McpInstallView.LiveSolve && writers == 0;
+            _canvas.ApplyExternal(res.Graph, solve);
+            string why = !McpInstallView.LiveSolve ? "solving after agent changes is off" : writers > 0 ? $"the graph writes to {Hosts.Names}; F5 solves and writes" : null;
+            var note = (solve ? "solved in the editor" : "not solved: " + why) + (blocked > 0 ? $"; {blocked} script node(s) blocked until the user allows them" : "");
+            StatusText.Text = "AI agent changed the graph" + (string.IsNullOrWhiteSpace(reason) ? "" : " (" + reason + ")") + " – " + note + ". Ctrl+Z undoes it.";
+            return new Parametrus.Core.Mcp.LiveApplyResult { Ok = true, Note = note };
         }
 
         private void OnConnectAgent(object sender, RoutedEventArgs e) => _ = Dialog("Connect AI agent (MCP)", new McpInstallView(), "Close");

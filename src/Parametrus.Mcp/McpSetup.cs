@@ -27,7 +27,7 @@ namespace Parametrus.Mcp
                     switch (args[i])
                     {
                         case "--client": clients.Add(Next(args, ref i).ToLowerInvariant()); break;
-                        case "--root": settings.Root = Path.GetFullPath(Next(args, ref i)); break;
+                        case "--root": settings.Roots.Add(Path.GetFullPath(Next(args, ref i))); break;
                         case "--apply-mode":
                             settings.ApplyMode = Next(args, ref i).ToLowerInvariant();
                             if (settings.ApplyMode != "propose" && settings.ApplyMode != "direct") throw new ArgumentException("--apply-mode must be propose or direct.");
@@ -79,6 +79,8 @@ namespace Parametrus.Mcp
             int failed = 0;
             foreach (var c in chosen)
             {
+                // only for the Store version: its folder must exist (otherwise a settings file would be created that nothing reads)
+                if (c.Id == "claude-desktop-store" && !c.Detected) { Console.WriteLine("skipped  " + c.Name + ": not found on this computer."); continue; }
                 var r = cmd == "install" ? McpInstaller.Install(c, launch, settings) : McpInstaller.Remove(c);
                 Console.WriteLine((r.Ok ? "ok      " : "FAILED  ") + r.Message);
                 if (!r.Ok) failed++;

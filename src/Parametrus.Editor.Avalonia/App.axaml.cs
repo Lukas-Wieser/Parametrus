@@ -61,6 +61,7 @@ namespace Parametrus.Editor.Avalonia
             {
                 var win = new MainWindow();
                 desktop.MainWindow = win;
+                if (AvaloniaEditor.ScreenshotFile == null) win.StartLiveService();
                 if (AvaloniaEditor.StartFile != null)
                 {
                     bool ask = AvaloniaEditor.ScreenshotFile == null;

@@ -19,17 +19,40 @@ namespace Parametrus.Editor.Avalonia
     /// <summary>Help &gt; Connect AI agent (MCP): one click per AI program (merged into its configuration file, with backup).</summary>
     public partial class McpInstallView : UserControl
     {
-        private const string RootKey = "mcp.root", ModeKey = "mcp.mode", ReadOnlyKey = "mcp.readonly", ScriptsKey = "mcp.scripts";
+        private const string RootKey = "mcp.root", RootsKey = "mcp.roots", ModeKey = "mcp.mode", ReadOnlyKey = "mcp.readonly", ScriptsKey = "mcp.scripts";
+        /// <summary>Setting "mcp.live" ("0" = the agent may not work on the open project; default on) and "mcp.livesolve" ("0" = no solving after an agent change; default on).</summary>
+        public const string LiveKey = "mcp.live", LiveSolveKey = "mcp.livesolve";
+        public static bool LiveAllowed => AvaloniaEditor.ReadSetting(LiveKey) != "0";
+        public static bool LiveSolve => AvaloniaEditor.ReadSetting(LiveSolveKey) != "0";
+
+        /// <summary>The saved settings as <see cref="McpSettings"/> (also used at startup for the automatic connection).</summary>
+        public static McpSettings LoadSettings()
+        {
+            var s = new McpSettings();
+            var roots = McpSettings.SplitRoots(AvaloniaEditor.ReadSetting(RootsKey) ?? AvaloniaEditor.ReadSetting(RootKey));
+            if (roots.Count == 0 && AvaloniaEditor.ReadSetting(RootsKey) == null && AvaloniaEditor.ReadSetting(RootKey) == null)
+                roots.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            s.Roots.AddRange(roots);
+            s.ApplyMode = AvaloniaEditor.ReadSetting(ModeKey) == "direct" ? "direct" : "propose";
+            s.ReadOnly = AvaloniaEditor.ReadSetting(ReadOnlyKey) == "1";
+            s.AllowScripts = AvaloniaEditor.ReadSetting(ScriptsKey) == "1";
+            return s;
+        }
+
         /// <summary>Setting "mcp.autoconnect" = "1": the editor connects detected AI programs and repairs outdated entries at start.</summary>
         public const string AutoConnectKey = "mcp.autoconnect";
         private McpLaunch _launch;
         private bool _loading = true;
+        private readonly System.Collections.ObjectModel.ObservableCollection<string> _roots = new System.Collections.ObjectModel.ObservableCollection<string>();
 
         public McpInstallView()
         {
             InitializeComponent();
             _launch = McpInstaller.Locate(AppContext.BaseDirectory);
-            RootBox.Text = AvaloniaEditor.ReadSetting(RootKey) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            foreach (var r in LoadSettings().Roots) _roots.Add(r);
+            RootList.ItemsSource = _roots;
+            LiveBox.IsChecked = LiveAllowed;
+            LiveSolveBox.IsChecked = LiveSolve;
             ModeBox.SelectedIndex = AvaloniaEditor.ReadSetting(ModeKey) == "direct" ? 1 : 0;
             ReadOnlyBox.IsChecked = AvaloniaEditor.ReadSetting(ReadOnlyKey) == "1";
             ScriptsBox.IsChecked = AvaloniaEditor.ReadSetting(ScriptsKey) == "1";
@@ -46,7 +69,9 @@ namespace Parametrus.Editor.Avalonia
                     Refresh();
                 }
             };
-            RootBox.TextChanged += (s, e) => Changed();
+            _roots.CollectionChanged += (s, e) => Changed();
+            LiveBox.IsCheckedChanged += (s, e) => { LiveSolveBox.IsEnabled = LiveBox.IsChecked == true; Changed(); };
+            LiveSolveBox.IsCheckedChanged += (s, e) => Changed();
             ModeBox.SelectionChanged += (s, e) => Changed();
             ReadOnlyBox.IsCheckedChanged += (s, e) => Changed();
             ScriptsBox.IsCheckedChanged += (s, e) => Changed();
@@ -57,19 +82,28 @@ namespace Parametrus.Editor.Avalonia
         }
 
         /// <summary>What the user chose.</summary>
-        public McpSettings Settings => new McpSettings
+        public McpSettings Settings
         {
-            Root = string.IsNullOrWhiteSpace(RootBox.Text) ? null : RootBox.Text.Trim(),
-            ApplyMode = ModeBox.SelectedIndex == 1 ? "direct" : "propose",
-            ReadOnly = ReadOnlyBox.IsChecked == true,
-            AllowScripts = ScriptsBox.IsChecked == true,
-        };
+            get
+            {
+                var s = new McpSettings
+                {
+                    ApplyMode = ModeBox.SelectedIndex == 1 ? "direct" : "propose",
+                    ReadOnly = ReadOnlyBox.IsChecked == true,
+                    AllowScripts = ScriptsBox.IsChecked == true,
+                };
+                s.Roots.AddRange(_roots);
+                return s;
+            }
+        }
 
         private void Changed()
         {
             if (_loading) return;
             var s = Settings;
-            AvaloniaEditor.WriteSetting(RootKey, s.Root ?? "");
+            AvaloniaEditor.WriteSetting(RootsKey, McpSettings.JoinRoots(s.Roots));
+            AvaloniaEditor.WriteSetting(LiveKey, LiveBox.IsChecked == true ? "1" : "0");
+            AvaloniaEditor.WriteSetting(LiveSolveKey, LiveSolveBox.IsChecked == true ? "1" : "0");
             AvaloniaEditor.WriteSetting(ModeKey, s.ApplyMode);
             AvaloniaEditor.WriteSetting(ReadOnlyKey, s.ReadOnly ? "1" : "0");
             AvaloniaEditor.WriteSetting(ScriptsKey, s.AllowScripts ? "1" : "0");
@@ -108,7 +142,8 @@ namespace Parametrus.Editor.Avalonia
         {
             var c = (McpClient)((Button)sender).Tag;
             var s = Settings;
-            if (!string.IsNullOrEmpty(s.Root) && !Directory.Exists(s.Root)) { MessageText.Text = "The folder does not exist: " + s.Root; return; }
+            var missing = s.Roots.FirstOrDefault(r => !Directory.Exists(r));
+            if (missing != null) { MessageText.Text = "The folder does not exist: " + missing; return; }
             var r = McpInstaller.Install(c, _launch, s);
             MessageText.Text = r.Message + (r.Ok ? "\nRestart " + c.Name + " now - it connects to Parametrus only after a restart." : "");
             Refresh();
@@ -125,9 +160,14 @@ namespace Parametrus.Editor.Avalonia
         {
             var top = TopLevel.GetTopLevel(this);
             if (top == null) return;
-            var f = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folder the agent may use", AllowMultiple = false });
-            var path = f.FirstOrDefault()?.TryGetLocalPath();
-            if (path != null) RootBox.Text = path;
+            var f = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folders the agent may use", AllowMultiple = true });
+            foreach (var path in f.Select(x => x.TryGetLocalPath()).Where(x => x != null))
+                if (!_roots.Any(r => string.Equals(r, path, StringComparison.OrdinalIgnoreCase))) _roots.Add(path);
+        }
+
+        private void OnRemoveRoot(object sender, RoutedEventArgs e)
+        {
+            if (RootList.SelectedItem is string r) _roots.Remove(r);
         }
 
         private async void OnCopySnippet(object sender, RoutedEventArgs e) => await Copy(SnippetBox.Text);
