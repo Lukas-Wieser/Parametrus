@@ -132,7 +132,7 @@ namespace Parametrus.Blender.Tests
             Set(n, "Colours", new[] { "#FF0000", "#00FF00", "#FF0000" });
             g.Solve();
             Assert.Equal(2, (int)n.Outputs[0].Data.FirstItem);                      // red and green
-            int Curves() => ((JsonArray)Call("python", new JsonObject { ["code"] = "result = [o.name for o in bpy.data.collections['Nodus Results'].objects]" })).Count;
+            int Curves() => ((JsonArray)Call("python", new JsonObject { ["code"] = "result = [o.name for o in bpy.data.collections['Parametrus Results'].objects]" })).Count;
             Assert.Equal(2, Curves());
             n.Expire();
             g.Solve();                                                              // same node again: replaced, not added

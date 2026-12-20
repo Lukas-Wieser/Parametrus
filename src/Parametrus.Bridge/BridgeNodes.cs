@@ -820,7 +820,7 @@ namespace Parametrus.Bridge
     }
 }
 
-namespace Nodus.Bridge
+namespace Parametrus.Bridge
 {
     /// <summary>Shows polylines as coloured tubes in the host program (results of an analysis, any other lines). One object per colour.</summary>
     public abstract class BridgeLinesNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()

@@ -100,8 +100,8 @@ namespace Parametrus.Blender
     public sealed class BlSaveNode : BridgeSaveNode<BlObject, BlenderBinding> { }
 }
 
-namespace Nodus.Blender
+namespace Parametrus.Blender
 {
-    [Node("blender.view.lines", "Show Lines", "Blender", "Display", Description = "Shows polylines as coloured tubes in Blender (e.g. analysis results coloured by utilization, from any host program's model). One object per colour in the collection 'Nodus Results'.", Keywords = "display result colour deformed lines tube overlay")]
+    [Node("blender.view.lines", "Show Lines", "Blender", "Display", Description = "Shows polylines as coloured tubes in Blender (e.g. analysis results coloured by utilization, from any host program's model). One object per colour in the collection 'Parametrus Results'.", Keywords = "display result colour deformed lines tube overlay")]
     public sealed class BlLinesNode : BridgeLinesNode<BlObject, BlenderBinding> { }
 }

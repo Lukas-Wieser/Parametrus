@@ -751,7 +751,7 @@ def save_doc(a):
     return doc_info(a)
 
 
-RESULTS_COLLECTION = "Nodus Results"
+RESULTS_COLLECTION = "Parametrus Results"
 
 
 def _rgba(c):
@@ -763,7 +763,7 @@ def _rgba(c):
 
 
 def show_lines(a):
-    """Draws polylines as tubes in the collection "Nodus Results", one object per colour (viewport colour = material
+    """Draws polylines as tubes in the collection "Parametrus Results", one object per colour (viewport colour = material
     colour). args: name (set of lines; the same name replaces the earlier one), polylines [[[x, y, z] mm, ...], ...],
     colors (one per polyline), width (tube diameter, mm), owner. Result: {"objects": n, "polylines": m}."""
     name = a.get("name") or "Lines"
