@@ -819,3 +819,207 @@ namespace Parametrus.Bridge
         }
     }
 }
+
+namespace Parametrus.Bridge
+{
+    /// <summary>Shows polylines as coloured tubes in the host program (results of an analysis, any other lines). One object per colour.</summary>
+    public abstract class BridgeLinesNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()
+    {
+        protected override void DefinePorts()
+        {
+            AddInput<Polyline3>("Polylines", "P", "Polylines to show (mm)", Access.List);
+            AddInput<string>("Colours", "C", "One colour per polyline: #RRGGBB (missing = grey)", Access.List, null, optional: true);
+            AddInput<double>("Width", "W", "Tube diameter (mm)", Access.Item, 40.0);
+            AddInput<string>("Name", "N", "Name of this set of lines; showing again replaces it", Access.Item, "Lines");
+            AddInput<bool>("Run", "Run", "Show when true, remove when false", Access.Item, true);
+            AddOutput<int>("Objects", "O", "Number of objects created");
+        }
+
+        protected override void Solve(SolveAccess da)
+        {
+            var lines = da.GetList<Polyline3>(0);
+            if (lines.Count == 0) { da.Warn("No polylines."); return; }
+            if (!Require(da)) return;
+            var name = da.Get<string>(3);
+            var owner = Id.ToString();
+            try
+            {
+                if (!da.GetOrDefault(4, true)) { Call("lines.clear", new JsonObject { ["owner"] = owner, ["name"] = name }); return; }
+                var pls = new JsonArray();
+                foreach (var l in lines)
+                    pls.Add(new JsonArray(l.Points.Select(p => (JsonNode)new JsonArray(p.X, p.Y, p.Z)).ToArray()));
+                var cols = new JsonArray(da.GetList<string>(1).Select(c => (JsonNode)c).ToArray());
+                var r = Call("lines.show", new JsonObject { ["owner"] = owner, ["name"] = name, ["polylines"] = pls, ["colors"] = cols, ["width"] = da.Get<double>(2) });
+                da.Set(0, (int)(r?["objects"]?.GetValue<double>() ?? 0));
+            }
+            catch (BridgeException ex) { da.Error(Connection.AppName + ": " + ex.Message); }
+        }
+
+        public override void OnRemoved(NodeGraph graph)
+        {
+            try { if (Connection.IsConnected) Call("lines.clear", new JsonObject { ["owner"] = Id.ToString() }); } catch { }
+        }
+
+        protected override void AfterSolve()
+        {
+            try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
+        }
+    }
+
+    /// <summary>Shows members with their real cross sections along given centre lines (e.g. deformed analysis members), one object per member.</summary>
+    public abstract class BridgeMembersNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()
+    {
+        protected override void DefinePorts()
+        {
+            AddInput<Polyline3>("Axes", "A", "Centre line of each member (mm), e.g. the deformed shape", Access.List);
+            AddInput<string>("Profiles", "P", "Profile of each member (HEA200, CFRHS140x140x6, ...)", Access.List);
+            AddInput<Vector3>("Width Directions", "Y", "Direction of the section width per member (global); the height follows from the axis", Access.List);
+            AddInput<string>("Colours", "C", "One colour per member: #RRGGBB (missing = grey)", Access.List, null, optional: true);
+            AddInput<bool>("Wire", "W", "Draw as wireframe (e.g. the undeformed state)", Access.Item, false);
+            AddInput<string>("Name", "N", "Name of this set; showing again replaces it", Access.Item, "Members");
+            AddInput<bool>("Run", "Run", "Show when true, remove when false", Access.Item, true);
+            AddOutput<int>("Objects", "O", "Number of objects created");
+        }
+
+        protected override void Solve(SolveAccess da)
+        {
+            var axes = da.GetList<Polyline3>(0);
+            var profiles = da.GetList<string>(1);
+            var dirs = da.GetList<Vector3>(2);
+            if (axes.Count == 0) { da.Warn("No axes."); return; }
+            if (profiles.Count != axes.Count || dirs.Count != axes.Count) { da.Error($"{axes.Count} axes, {profiles.Count} profiles and {dirs.Count} width directions: the counts must match."); return; }
+            if (!Require(da)) return;
+            var name = da.Get<string>(5);
+            var owner = Id.ToString();
+            try
+            {
+                if (!da.GetOrDefault(6, true)) { Call("lines.clear", new JsonObject { ["owner"] = owner, ["name"] = name }); return; }
+                var cols = da.GetList<string>(3);
+                var ms = new JsonArray();
+                for (int i = 0; i < axes.Count; i++)
+                {
+                    var m = new JsonObject
+                    {
+                        ["profile"] = profiles[i],
+                        ["points"] = new JsonArray(axes[i].Points.Select(p => (JsonNode)new JsonArray(p.X, p.Y, p.Z)).ToArray()),
+                        ["ey"] = new JsonArray(dirs[i].X, dirs[i].Y, dirs[i].Z),
+                    };
+                    if (i < cols.Count) m["color"] = cols[i];
+                    ms.Add(m);
+                }
+                var r = Call("members.show", new JsonObject { ["owner"] = owner, ["name"] = name, ["members"] = ms, ["wire"] = da.Get<bool>(4) });
+                da.Set(0, (int)(r?["objects"]?.GetValue<double>() ?? 0));
+            }
+            catch (BridgeException ex) { da.Error(Connection.AppName + ": " + ex.Message); }
+        }
+
+        public override void OnRemoved(NodeGraph graph)
+        {
+            try { if (Connection.IsConnected) Call("lines.clear", new JsonObject { ["owner"] = Id.ToString() }); } catch { }
+        }
+
+        protected override void AfterSolve()
+        {
+            try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
+        }
+    }
+
+    /// <summary>Force arrows (loads, reactions) in the host program; switchable with Run.</summary>
+    public abstract class BridgeArrowsNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()
+    {
+        protected override void DefinePorts()
+        {
+            AddInput<Point3>("Points", "P", "Points of application (mm)", Access.List);
+            AddInput<Vector3>("Vectors", "V", "Force vectors (any unit)", Access.List);
+            AddInput<double>("Scale", "S", "Millimetres per unit of the vector; 0 = the longest arrow gets 'Length'", Access.Item, 0.0);
+            AddInput<double>("Length", "L", "Length of the longest arrow (mm) when Scale is 0", Access.Item, 1000.0);
+            AddInput<double>("Width", "W", "Shaft diameter (mm)", Access.Item, 40.0);
+            AddInput<string>("Colour", "C", "#RRGGBB", Access.Item, "#D02020");
+            AddInput<bool>("Tip At Point", "T", "The arrow ends at the point (reactions, loads); off: it starts there", Access.Item, true);
+            AddInput<string>("Name", "N", "Name of this set; showing again replaces it", Access.Item, "Arrows");
+            AddInput<bool>("Run", "Run", "Show when true, remove when false", Access.Item, true);
+            AddOutput<int>("Objects", "O", "Number of objects created");
+        }
+
+        protected override void Solve(SolveAccess da)
+        {
+            var pts = da.GetList<Point3>(0);
+            var vecs = da.GetList<Vector3>(1);
+            if (pts.Count == 0) { da.Warn("No points."); return; }
+            if (vecs.Count != pts.Count) { da.Error($"{pts.Count} points but {vecs.Count} vectors."); return; }
+            if (!Require(da)) return;
+            var name = da.Get<string>(7);
+            var owner = Id.ToString();
+            try
+            {
+                if (!da.GetOrDefault(8, true)) { Call("lines.clear", new JsonObject { ["owner"] = owner, ["name"] = name }); return; }
+                var items = new JsonArray();
+                for (int i = 0; i < pts.Count; i++)
+                    items.Add(new JsonObject { ["point"] = new JsonArray(pts[i].X, pts[i].Y, pts[i].Z), ["vector"] = new JsonArray(vecs[i].X, vecs[i].Y, vecs[i].Z) });
+                var r = Call("arrows.show", new JsonObject
+                {
+                    ["owner"] = owner, ["name"] = name, ["items"] = items, ["scale"] = da.Get<double>(2), ["length"] = da.Get<double>(3),
+                    ["width"] = da.Get<double>(4), ["color"] = da.Get<string>(5), ["tip"] = da.Get<bool>(6),
+                });
+                da.Set(0, (int)(r?["objects"]?.GetValue<double>() ?? 0));
+            }
+            catch (BridgeException ex) { da.Error(Connection.AppName + ": " + ex.Message); }
+        }
+
+        public override void OnRemoved(NodeGraph graph)
+        {
+            try { if (Connection.IsConnected) Call("lines.clear", new JsonObject { ["owner"] = Id.ToString() }); } catch { }
+        }
+
+        protected override void AfterSolve()
+        {
+            try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
+        }
+    }
+
+    /// <summary>Support symbols in the host program; switchable with Run.</summary>
+    public abstract class BridgeSupportsNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()
+    {
+        protected override void DefinePorts()
+        {
+            AddInput<Point3>("Points", "P", "Support points (mm)", Access.List);
+            AddInput<string>("Types", "T", "Fixed, Pinned, Roller (others: small box); one per point", Access.List);
+            AddInput<double>("Size", "S", "Symbol size (mm)", Access.Item, 300.0);
+            AddInput<string>("Colour", "C", "#RRGGBB", Access.Item, "#2060C0");
+            AddInput<string>("Name", "N", "Name of this set; showing again replaces it", Access.Item, "Supports");
+            AddInput<bool>("Run", "Run", "Show when true, remove when false", Access.Item, true);
+            AddOutput<int>("Objects", "O", "Number of objects created");
+        }
+
+        protected override void Solve(SolveAccess da)
+        {
+            var pts = da.GetList<Point3>(0);
+            var types = da.GetList<string>(1);
+            if (pts.Count == 0) { da.Warn("No points."); return; }
+            if (types.Count != pts.Count) { da.Error($"{pts.Count} points but {types.Count} types."); return; }
+            if (!Require(da)) return;
+            var name = da.Get<string>(4);
+            var owner = Id.ToString();
+            try
+            {
+                if (!da.GetOrDefault(5, true)) { Call("lines.clear", new JsonObject { ["owner"] = owner, ["name"] = name }); return; }
+                var items = new JsonArray();
+                for (int i = 0; i < pts.Count; i++)
+                    items.Add(new JsonObject { ["point"] = new JsonArray(pts[i].X, pts[i].Y, pts[i].Z), ["type"] = types[i] });
+                var r = Call("supports.show", new JsonObject { ["owner"] = owner, ["name"] = name, ["items"] = items, ["size"] = da.Get<double>(2), ["color"] = da.Get<string>(3) });
+                da.Set(0, (int)(r?["objects"]?.GetValue<double>() ?? 0));
+            }
+            catch (BridgeException ex) { da.Error(Connection.AppName + ": " + ex.Message); }
+        }
+
+        public override void OnRemoved(NodeGraph graph)
+        {
+            try { if (Connection.IsConnected) Call("lines.clear", new JsonObject { ["owner"] = Id.ToString() }); } catch { }
+        }
+
+        protected override void AfterSolve()
+        {
+            try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
+        }
+    }
+}

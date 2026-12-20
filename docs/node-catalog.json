@@ -601,6 +601,81 @@
       "state": {"deleteOnRemove": "1", "objects": ""}
     },
     {
+      "id": "blender.view.arrows",
+      "name": "Show Arrows",
+      "category": "Blender",
+      "subcategory": "Display",
+      "description": "Shows force vectors as arrows in Blender (applied loads, support reactions); switch them on and off with Run. One object per arrow in the collection 'Parametrus Results'.",
+      "keywords": "display forces loads reactions arrows vectors overlay",
+      "host": "blender",
+      "inputs": [
+        {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Points of application (mm)"},
+        {"index": 1, "name": "Vectors", "type": "vector", "tag": "vec", "access": "list", "required": true, "description": "Force vectors (any unit)"},
+        {"index": 2, "name": "Scale", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "0"}, "description": "Millimetres per unit of the vector; 0 = the longest arrow gets 'Length'"},
+        {"index": 3, "name": "Length", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "1000"}, "description": "Length of the longest arrow (mm) when Scale is 0"},
+        {"index": 4, "name": "Width", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "40"}, "description": "Shaft diameter (mm)"},
+        {"index": 5, "name": "Colour", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "#D02020"}, "description": "#RRGGBB"},
+        {"index": 6, "name": "Tip At Point", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "The arrow ends at the point (reactions, loads); off: it starts there"},
+        {"index": 7, "name": "Name", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "Arrows"}, "description": "Name of this set; showing again replaces it"},
+        {"index": 8, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Show when true, remove when false"}
+      ],
+      "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created"}]
+    },
+    {
+      "id": "blender.view.lines",
+      "name": "Show Lines",
+      "category": "Blender",
+      "subcategory": "Display",
+      "description": "Shows polylines as coloured tubes in Blender (e.g. analysis results coloured by utilization, from any host program's model). One object per colour in the collection 'Parametrus Results'.",
+      "keywords": "display result colour deformed lines tube overlay",
+      "host": "blender",
+      "inputs": [
+        {"index": 0, "name": "Polylines", "type": "polyline", "access": "list", "required": true, "description": "Polylines to show (mm)"},
+        {"index": 1, "name": "Colours", "type": "text", "tag": "str", "access": "list", "optional": true, "description": "One colour per polyline: #RRGGBB (missing = grey)"},
+        {"index": 2, "name": "Width", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "40"}, "description": "Tube diameter (mm)"},
+        {"index": 3, "name": "Name", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "Lines"}, "description": "Name of this set of lines; showing again replaces it"},
+        {"index": 4, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Show when true, remove when false"}
+      ],
+      "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created"}]
+    },
+    {
+      "id": "blender.view.members",
+      "name": "Show Members",
+      "category": "Blender",
+      "subcategory": "Display",
+      "description": "Shows members with their real cross sections along given centre lines in Blender, e.g. analysis members along their deformed shape (exaggerated deformation, true profile size), coloured per member. One object per member in the collection 'Parametrus Results'.",
+      "keywords": "display result deformed profile sweep overlay members",
+      "host": "blender",
+      "inputs": [
+        {"index": 0, "name": "Axes", "type": "polyline", "access": "list", "required": true, "description": "Centre line of each member (mm), e.g. the deformed shape"},
+        {"index": 1, "name": "Profiles", "type": "text", "tag": "str", "access": "list", "required": true, "description": "Profile of each member (HEA200, CFRHS140x140x6, ...)"},
+        {"index": 2, "name": "Width Directions", "type": "vector", "tag": "vec", "access": "list", "required": true, "description": "Direction of the section width per member (global); the height follows from the axis"},
+        {"index": 3, "name": "Colours", "type": "text", "tag": "str", "access": "list", "optional": true, "description": "One colour per member: #RRGGBB (missing = grey)"},
+        {"index": 4, "name": "Wire", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "0"}, "description": "Draw as wireframe (e.g. the undeformed state)"},
+        {"index": 5, "name": "Name", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "Members"}, "description": "Name of this set; showing again replaces it"},
+        {"index": 6, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Show when true, remove when false"}
+      ],
+      "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created"}]
+    },
+    {
+      "id": "blender.view.supports",
+      "name": "Show Supports",
+      "category": "Blender",
+      "subcategory": "Display",
+      "description": "Shows support symbols in Blender (Fixed = box, Pinned = cone, Roller = sphere); switch them on and off with Run.",
+      "keywords": "display supports bearings lager overlay symbols",
+      "host": "blender",
+      "inputs": [
+        {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Support points (mm)"},
+        {"index": 1, "name": "Types", "type": "text", "tag": "str", "access": "list", "required": true, "description": "Fixed, Pinned, Roller (others: small box); one per point"},
+        {"index": 2, "name": "Size", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "300"}, "description": "Symbol size (mm)"},
+        {"index": 3, "name": "Colour", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "#2060C0"}, "description": "#RRGGBB"},
+        {"index": 4, "name": "Name", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "Supports"}, "description": "Name of this set; showing again replaces it"},
+        {"index": 5, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Show when true, remove when false"}
+      ],
+      "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created"}]
+    },
+    {
       "id": "core.component.input",
       "name": "Component Input",
       "category": "Params",

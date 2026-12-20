@@ -32,7 +32,7 @@ from mathutils import Matrix, Vector
 from . import profiles
 from . import ifc as parametrus_ifc
 
-VERSION = "0.8.13"
+VERSION = "0.8.16"
 DEFAULT_PORT = 47801
 COLLECTION = "Parametrus"
 _server = None
@@ -736,10 +736,11 @@ def recompute(a):
 
 def new_doc(a):
     """Empties the Parametrus collection (tests, fresh start); other objects are left alone."""
-    c = bpy.data.collections.get(COLLECTION)
-    if c is not None:
-        for o in list(c.objects):
-            _remove(o)
+    for cname in (COLLECTION, RESULTS_COLLECTION):
+        c = bpy.data.collections.get(cname)
+        if c is not None:
+            for o in list(c.objects):
+                _remove(o)
     return doc_info(a)
 
 
@@ -749,6 +750,249 @@ def save_doc(a):
         raise ValueError("The file has never been saved: give a file name")
     bpy.ops.wm.save_as_mainfile(filepath=f)
     return doc_info(a)
+
+
+RESULTS_COLLECTION = "Parametrus Results"
+
+
+def _rgba(c):
+    """'#RRGGBB' / '#AARRGGBB' text or 0xAARRGGBB number -> (r, g, b, a) 0..1 (sRGB values as typed)."""
+    if isinstance(c, str):
+        c = int(c.lstrip("#"), 16) | (0xFF000000 if len(c.lstrip("#")) <= 6 else 0)
+    c = int(c)
+    return (((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0, ((c >> 24) & 255) / 255.0 or 1.0)
+
+
+def show_lines(a):
+    """Draws polylines as tubes in the collection "Parametrus Results", one object per colour (viewport colour = material
+    colour). args: name (set of lines; the same name replaces the earlier one), polylines [[[x, y, z] mm, ...], ...],
+    colors (one per polyline), width (tube diameter, mm), owner. Result: {"objects": n, "polylines": m}."""
+    name = a.get("name") or "Lines"
+    owner = a.get("owner") or name
+    sc = scene()
+    coll = bpy.data.collections.get(RESULTS_COLLECTION)
+    if coll is None:
+        coll = bpy.data.collections.new(RESULTS_COLLECTION)
+    if coll.name not in sc.collection.children:
+        sc.collection.children.link(coll)
+    for o in list(coll.objects):
+        if o.get(OWNER) == owner:
+            _remove(o)
+    lines = a.get("polylines") or []
+    colors = a.get("colors") or []
+    groups = {}
+    for i, pl in enumerate(lines):
+        c = colors[i] if i < len(colors) else "#808080"
+        groups.setdefault(_rgba(c), []).append(pl)
+    width = float(a.get("width") or 40.0) * S
+    n = 0
+    for rgba, pls in groups.items():
+        cu = bpy.data.curves.new("%s %02X%02X%02X" % (name, *[int(round(v * 255)) for v in rgba[:3]]), "CURVE")
+        cu.dimensions = "3D"
+        cu.bevel_depth = width / 2
+        cu.bevel_resolution = 2
+        for pl in pls:
+            if len(pl) < 2:
+                continue
+            sp = cu.splines.new("POLY")
+            sp.points.add(len(pl) - 1)
+            for k, pt in enumerate(pl):
+                v = V(pt)
+                sp.points[k].co = (v.x, v.y, v.z, 1.0)
+        mat = bpy.data.materials.new(cu.name)
+        mat.diffuse_color = rgba
+        cu.materials.append(mat)
+        o = bpy.data.objects.new(cu.name, cu)
+        o.color = rgba
+        o[OWNER] = owner
+        coll.objects.link(o)
+        n += 1
+    return {"objects": n, "polylines": len(lines)}
+
+
+def show_members(a):
+    """Draws members with their real cross sections along a (deformed) centre line, in the collection "Parametrus Results".
+    args: name, owner, wire (draw as wireframe, e.g. the undeformed state), members: [{profile, points [[x, y, z] mm along the axis],
+    ey [3], ez [3] (global unit vectors of the section's width and height direction), color}].
+    The section is swept with a frame that follows the tangent: y = ey made perpendicular to it, z = tangent x y.
+    Result: {"objects": n, "members": m}."""
+    name = a.get("name") or "Members"
+    owner = a.get("owner") or name
+    sc = scene()
+    coll = bpy.data.collections.get(RESULTS_COLLECTION)
+    if coll is None:
+        coll = bpy.data.collections.new(RESULTS_COLLECTION)
+    if coll.name not in sc.collection.children:
+        sc.collection.children.link(coll)
+    for o in list(coll.objects):
+        if o.get(OWNER) == owner:
+            _remove(o)
+    n = 0
+    members = a.get("members") or []
+    for k, m in enumerate(members):
+        pts = [Vector(p) for p in m["points"]]
+        if len(pts) < 2:
+            continue
+        prof = profiles.section_name(m.get("profile", "HEA200"))
+        outer, inner = profiles.section(prof)
+        ey0 = D(m["ey"]).normalized()
+        rings, irings = [], ([] if inner else None)
+        for i, p in enumerate(pts):
+            t = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+            y = ey0 - t * ey0.dot(t)
+            y = y.normalized() if y.length > 1e-9 else ey0
+            z = t.cross(y)
+            rings.append([tuple(p + y * x + z * yy) for x, yy in outer])
+            if inner:
+                irings.append([tuple(p + y * x + z * yy) for x, yy in inner])
+        me = rings_mesh("%s %d" % (name, k), rings, irings)
+        o = bpy.data.objects.new("%s %s %d" % (name, prof, k), me)
+        o[OWNER] = owner
+        o["parametrus_profile"] = prof
+        col = _rgba(m.get("color") or "#808080")
+        mat = bpy.data.materials.new(o.name)
+        mat.diffuse_color = col
+        me.materials.append(mat)
+        o.color = col
+        if a.get("wire"):
+            o.display_type = "WIRE"
+        coll.objects.link(o)
+        n += 1
+    return {"objects": n, "members": len(members)}
+
+
+def _results_collection():
+    sc = scene()
+    coll = bpy.data.collections.get(RESULTS_COLLECTION)
+    if coll is None:
+        coll = bpy.data.collections.new(RESULTS_COLLECTION)
+    if coll.name not in sc.collection.children:
+        sc.collection.children.link(coll)
+    return coll
+
+
+def _replace_owned(coll, owner):
+    for o in list(coll.objects):
+        if o.get(OWNER) == owner:
+            _remove(o)
+
+
+def _prism_ring(bm, centre, r, n=10):
+    return [bm.verts.new((centre[0] + r * math.cos(2 * math.pi * i / n), centre[1] + r * math.sin(2 * math.pi * i / n), centre[2])) for i in range(n)]
+
+
+def _arrow_mesh(name, length, shaft_r, head_len, head_r):
+    """Arrow along +Z from the origin (m): shaft and cone head."""
+    bm = bmesh.new()
+    head_len = min(head_len, length * 0.5)
+    a = _prism_ring(bm, (0, 0, 0), shaft_r)
+    b = _prism_ring(bm, (0, 0, length - head_len), shaft_r)
+    c = _prism_ring(bm, (0, 0, length - head_len), head_r)
+    tip = bm.verts.new((0, 0, length))
+    n = len(a)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((a[i], a[j], b[j], b[i]))
+        bm.faces.new((b[i], b[j], c[j], c[i]))
+        bm.faces.new((c[i], c[j], tip))
+    bm.faces.new(list(reversed(a)))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    return me
+
+
+def _colored_object(name, me, owner, rgba, coll):
+    o = bpy.data.objects.new(name, me)
+    o[OWNER] = owner
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = rgba
+    me.materials.append(mat)
+    o.color = rgba
+    coll.objects.link(o)
+    return o
+
+
+def show_arrows(a):
+    """Force arrows. args: name, owner, color, items: [{point [x, y, z] mm, vector [x, y, z] (any unit)}], scale (mm per unit of the
+    vector; 0 = the longest arrow gets "length" mm), length (mm, default 1000), width (shaft diameter, mm), tip (true: the arrow ends at
+    the point, e.g. loads and reactions that act on it; false: it starts at the point).
+    Result: {"objects": n}."""
+    name = a.get("name") or "Arrows"
+    owner = a.get("owner") or name
+    coll = _results_collection()
+    _replace_owned(coll, owner)
+    items = a.get("items") or []
+    mags = [D(i["vector"]).length for i in items]
+    top = max(mags) if mags else 0.0
+    scale = float(a.get("scale") or 0.0)
+    if scale <= 0:
+        scale = float(a.get("length") or 1000.0) / top if top > 0 else 1.0
+    rgba = _rgba(a.get("color") or "#D02020")
+    width = float(a.get("width") or 40.0) * S
+    n = 0
+    for k, it in enumerate(items):
+        v = D(it["vector"])
+        if v.length < 1e-12:
+            continue
+        length = v.length * scale * S
+        me = _arrow_mesh("%s %d" % (name, k), length, width / 2, min(width * 4, length * 0.4), width * 1.6)
+        o = _colored_object("%s %d" % (name, k), me, owner, rgba, coll)
+        d = v.normalized()
+        p = V(it["point"])
+        if a.get("tip", False):
+            p = p - d * length
+        o.matrix_world = Matrix.Translation(p) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        n += 1
+    return {"objects": n}
+
+
+def show_supports(a):
+    """Support symbols under the support points: Fixed = box, Pinned = cone, Roller = sphere on a cone, others = small box.
+    args: name, owner, color, size (mm), items: [{point [x, y, z] mm, type}]. Result: {"objects": n}."""
+    name = a.get("name") or "Supports"
+    owner = a.get("owner") or name
+    coll = _results_collection()
+    _replace_owned(coll, owner)
+    size = float(a.get("size") or 300.0) * S
+    rgba = _rgba(a.get("color") or "#2060C0")
+    n = 0
+    for k, it in enumerate(a.get("items") or []):
+        p = V(it["point"])
+        kind = (it.get("type") or "Pinned").lower()
+        bm = bmesh.new()
+        if kind == "fixed":
+            bmesh.ops.create_cube(bm, size=size)
+            bmesh.ops.translate(bm, verts=bm.verts, vec=(0, 0, -size / 2))
+        elif kind == "roller":
+            bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=size * 0.35)
+            bmesh.ops.translate(bm, verts=bm.verts, vec=(0, 0, -size * 0.35))
+        elif kind == "pinned":
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=size * 0.5, radius2=0.0, depth=size)
+            bmesh.ops.translate(bm, verts=bm.verts, vec=(0, 0, -size / 2))
+        else:
+            bmesh.ops.create_cube(bm, size=size * 0.6)
+            bmesh.ops.translate(bm, verts=bm.verts, vec=(0, 0, -size * 0.3))
+        me = bpy.data.meshes.new("%s %d" % (name, k))
+        bm.to_mesh(me)
+        bm.free()
+        o = _colored_object("%s %s %d" % (name, kind, k), me, owner, rgba, coll)
+        o.location = p
+        n += 1
+    return {"objects": n}
+
+
+def clear_lines(a):
+    owner = a.get("owner") or a.get("name") or "Lines"
+    coll = bpy.data.collections.get(RESULTS_COLLECTION)
+    n = 0
+    if coll is not None:
+        for o in list(coll.objects):
+            if o.get(OWNER) == owner:
+                _remove(o)
+                n += 1
+    return n
 
 
 COMMANDS = {
@@ -772,6 +1016,11 @@ COMMANDS = {
     "exists": lambda a: [find(n) is not None for n in a.get("names", [])],
     "python": run_python,
     "selection": selection,
+    "lines.show": show_lines,
+    "lines.clear": clear_lines,
+    "members.show": show_members,
+    "arrows.show": show_arrows,
+    "supports.show": show_supports,
 }
 
 
