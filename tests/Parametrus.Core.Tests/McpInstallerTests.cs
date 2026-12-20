@@ -199,5 +199,43 @@ namespace Parametrus.Core.Tests
             Assert.Equal("/g", (string)o["mcpServers"]["parametrus"]["args"][1]);
             Assert.Throws<ArgumentException>(() => McpInstaller.Snippet(new McpLaunch(), new McpSettings()));
         }
+
+        [Fact]
+        public void Several_folders_become_one_root_option_each()
+        {
+            var c = Desktop();
+            var st = new McpSettings();
+            st.Roots.AddRange(new[] { "/a", "/b", "/A", "/c d" });   // duplicate (case) is written once
+            Assert.True(McpInstaller.Install(c, Launch(), st).Ok);
+            var args = ((JsonArray)JsonNode.Parse(File.ReadAllText(c.ConfigPath))["mcpServers"]["parametrus"]["args"]).Select(a => (string)a).ToArray();
+            Assert.Equal(new[] { "--root", "/a", "--root", "/b", "--root", "/c d", "--apply-mode", "propose" }, args);
+            Assert.Equal(new[] { "/a", "/b" }, McpSettings.SplitRoots(McpSettings.JoinRoots(new[] { "/a", "", "/b", "/A" })).ToArray());
+        }
+
+        [Fact]
+        public void Repair_keeps_all_folders()
+        {
+            var c = Desktop();
+            var st = new McpSettings();
+            st.Roots.AddRange(new[] { "/a", "/b" });
+            McpInstaller.Install(c, Launch("/old/parametrus-mcp"), st);
+            Assert.True(McpInstaller.Repair(c, Launch("/new/parametrus-mcp")).Ok);
+            var args = ((JsonArray)JsonNode.Parse(File.ReadAllText(c.ConfigPath))["mcpServers"]["parametrus"]["args"]).Select(a => (string)a).ToArray();
+            Assert.Equal(new[] { "--root", "/a", "--root", "/b", "--apply-mode", "propose" }, args);
+        }
+
+        [Fact]
+        public void Claude_desktop_store_reads_Claude_Data()
+        {
+            Assert.DoesNotContain(McpInstaller.Clients(P()), c => c.Id == "claude-desktop-store");   // Windows only
+            Assert.False(McpInstaller.Clients(P(windows: true)).Single(c => c.Id == "claude-desktop-store").Detected);
+            var data = Path.Combine(_home, "Local", "Claude-Data", "claude_abc123");
+            Directory.CreateDirectory(data);
+            var c2 = McpInstaller.Clients(P(windows: true)).Single(c => c.Id == "claude-desktop-store");
+            Assert.True(c2.Detected);
+            Assert.Equal(Path.Combine(data, "claude_desktop_config.json"), c2.ConfigPath);
+            Assert.True(McpInstaller.Install(c2, Launch(), new McpSettings()).Ok);
+            Assert.Equal(McpStatus.Installed, McpInstaller.Status(c2, Launch()));
+        }
     }
 }

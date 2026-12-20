@@ -249,9 +249,29 @@ namespace Parametrus.Editor.Avalonia
 
         public void NewGraph() => LoadGraph(new NodeGraph());
 
+        private bool _suppressSolve, _skipResolveOnce;
+
+        /// <summary>
+        /// A change from outside (an AI agent): the graph is replaced, undoable like a user edit, view and selection stay.
+        /// <paramref name="solve"/> false: nothing is solved now (e.g. the graph writes to a host program); F5 solves.
+        /// </summary>
+        public void ApplyExternal(NodeGraph g, bool solve)
+        {
+            Snapshot();
+            if (!solve)
+            {
+                _solveTimer.Stop();
+                if (IsSolving) { _skipResolveOnce = true; CancelSolve(); }
+            }
+            _suppressSolve = !solve;
+            try { LoadGraph(g, false); }
+            finally { _suppressSolve = false; }
+            IsDirty = true;
+        }
+
         public void RequestSolve()
         {
-            if (!AutoSolve) { InvalidateVisual(); return; }
+            if (!AutoSolve || _suppressSolve) { InvalidateVisual(); return; }
             if (IsSolving)
             {
                 // a change while the solution waits for the host: stop it at the next command, then solve again
@@ -297,7 +317,8 @@ namespace Parametrus.Editor.Avalonia
             finally { IsSolving = false; _spinTimer.Stop(); }
             InvalidateVisual();
             Solved?.Invoke(this, EventArgs.Empty);
-            if (_solveAgain || graph != Graph) { _solveAgain = false; _solveTimer.Stop(); _solveTimer.Start(); }
+            if ((_solveAgain || graph != Graph) && !_skipResolveOnce) { _solveAgain = false; _solveTimer.Stop(); _solveTimer.Start(); }
+            _skipResolveOnce = false;
             return LastReport;
         }
 

@@ -11,16 +11,16 @@ agent panel (later phase) will use the same tools.
 ## Connect it to your AI program (one click)
 
 - **In Parametrus:** Help > *Connect AI agent (MCP)…* lists Claude Desktop, Claude Code, Cursor, LM Studio and Windsurf (found on this
-  computer or not), lets you choose the folder the agent may use, the apply mode (propose first / write directly), read-only and
+  computer or not), lets you choose the folders the agent may use (a list: *Add folder…* / *Remove*), the apply mode (propose first / write directly), read-only and
   script permission, and connects with *Connect*. The entry `parametrus` is **merged** into the program's settings file (other servers
   and settings stay), the old file is copied to `<file>.parametrus-backup-<time>` first (the last five are kept), and a file that is not
   valid JSON is left untouched. *Remove* takes the entry out again. For other programs the dialog shows the JSON entry and the
   Claude Code command to copy. Restart the AI program afterwards.
-- **Command line** (same code, also used by the installer): `parametrus-mcp install [--client claude-desktop|claude-code|cursor|lm-studio|windsurf|all-detected] [--root <folder>] [--apply-mode propose|direct] [--read-only] [--allow-scripts]`,
+- **Command line** (same code, also used by the installer): `parametrus-mcp install [--client claude-desktop|claude-desktop-store|claude-code|cursor|lm-studio|windsurf|all-detected] [--root <folder>]... [--apply-mode propose|direct] [--read-only] [--allow-scripts]`,
   `parametrus-mcp uninstall`, `parametrus-mcp status`, `parametrus-mcp config` (prints the JSON entry).
 - **Release package:** `mcp\parametrus-mcp.exe` (self-contained, no .NET runtime needed). The Windows installer has an unchecked
-  task "Connect Claude Desktop to Parametrus" (folder: Documents, propose mode) and removes the entry when Parametrus is uninstalled.
-- Config files: Claude Desktop `%APPDATA%\Claude\claude_desktop_config.json` (Store version: the package folder),
+  task "Connect Claude Desktop to Parametrus" (a page asks for the folders, one per line, default Documents; propose mode) and removes the entry when Parametrus is uninstalled.
+- Config files: Claude Desktop `%APPDATA%\Claude\claude_desktop_config.json` (Store version: the package folder; newer versions: `%LOCALAPPDATA%\Claude-Data\claude_*\claude_desktop_config.json`, client `claude-desktop-store`),
   Claude Code `~/.claude.json` (user scope), Cursor `~/.cursor/mcp.json`, LM Studio `~/.lmstudio/mcp.json`,
   Windsurf `~/.codeium/windsurf/mcp_config.json`.
 
@@ -40,7 +40,8 @@ Claude Desktop (`claude_desktop_config.json`):
 
 | Option | Meaning |
 |---|---|
-| `--root <folder>` | Folder whose `.prmtrs` files may be read and written (repeatable; default: current folder). Nothing outside is reachable. |
+| `--root <folder>` | Folder whose `.prmtrs` files may be read and written. **Repeat it for every folder** you share (default: current folder). Nothing outside is reachable, except the project open in the editor (see Live access). |
+| `--no-live` | Do not use the project open in a running editor. |
 | `--file <graph.prmtrs>` | Graph used when a tool call gives no `file`. |
 | `--apply-mode propose` (default) | `graph_patch` writes only after a preview: preview returns diff, validation and a proposal token; writing needs that token and the same operations. The user sees the diff in the client's tool-call confirmation. |
 | `--apply-mode direct` | `graph_patch` with `apply=true` writes at once. |
@@ -109,5 +110,21 @@ Every save in the editor and every change by an agent stores a gzip snapshot (id
 - Restoring writes an old version as a new one; the state before is kept as a version, so a restore can be undone.
 - Code: `Parametrus.Core.Serialization.GraphHistory` (also used by the editor's Save).
 
-Not in this step: version dialog in the editor, live state of the open editor (selection, errors, preview, host
-connection), the editor's own chat panel.
+## Live access to the open project
+
+While the editor runs it offers the open project to the MCP server on a local named pipe (`parametrus-editor-<pid>-<n>`, only on this
+computer). The pipe name and a secret token are in `%AppData%\Parametrus\editor\<pid>-<n>.json`; requests without the token are refused.
+
+- Tool `editor_info` says whether an editor with live access runs, and which file is open (and whether it has unsaved changes).
+- Tools **without `file`** (or `file: "live"`) work on that open project: `graph_get`, `graph_validate`, `node_output` and `history_diff` read the
+  state in the editor (including unsaved changes); `graph_patch` / `history_restore` replace the graph in the editor. The change is one
+  step of the editor's undo (Ctrl+Z), view and selection stay, the document is marked as changed - the user saves it.
+  A graph that was saved before also gets versions (before / after the agent's change) in its history; the file itself is not written.
+- Apply mode, read-only and the proposal token work as for files. The editor refuses a change when the graph was changed in the editor
+  after the agent read it (the agent reads again).
+- The editor decides about solving (setting *Solve after a change by the agent*): never when the graph writes to Tekla/FreeCAD/Blender
+  (Run on) - the user presses F5. Script nodes the agent added or changed are blocked until the user allows them (right click).
+- The user switches live access off in Help > Connect AI agent ("The agent may work on the project open in this editor").
+- The open project is reachable even when it lies outside the shared folders; other files only inside them.
+
+Not in this step: version dialog in the editor, selection / errors / preview state of the open editor, the editor's own chat panel.

@@ -23,7 +23,7 @@ namespace Parametrus.Agent
     /// <summary>Names, descriptions and argument schemas of the agent tools (model neutral: plain JSON schema).</summary>
     public static class AgentToolDefinitions
     {
-        private const string File = "Path of the .prmtrs file (relative paths are relative to the first allowed folder). Optional if the server was started with a default file.";
+        private const string File = "Path of the .prmtrs file (relative paths are relative to the first allowed folder). Omit it (or give \"live\") to work on the project open in the editor, when editor_info shows one; optional if the server was started with a default file.";
 
         public static IReadOnlyList<ToolDefinition> All(AgentOptions options = null)
         {
@@ -35,6 +35,8 @@ namespace Parametrus.Agent
                     P(("query", "string", "Words from node name, id or keywords; empty lists everything."), ("host", "string", "tekla | freecad | blender: hide other hosts' nodes."), ("limit", "integer", "Default 30."))),
                 T("node_describe", "Full description of one node type: ports with index, type, default, access, enum values, state keys.",
                     P(("id", "string", "Node id, e.g. std.math.add")), req: "id"),
+                T("editor_info", "Is a Parametrus editor running with live access? Returns the open project (file, unsaved changes). Without \"file\" the other tools work on that open project: you see what the user sees, and changes appear in the editor (Undo works there).",
+                    P()),
                 T("graph_get", "Read a graph: nodes (id, type, label, position, set input values, state, port lists), wires as 'fromId[index:Name] -> toId[index:Name]', groups. Large graphs come in pages; pass nodes=[...] to look at specific nodes and their wires.",
                     P(("file", "string", File), ("detail", "string", "'summary' (default) or 'full' (raw node JSON)."), ("nodes", "array", "Node ids or labels to show."), ("offset", "integer", "Paging."), ("max_nodes", "integer", "Default 120."))),
                 T("graph_validate", "Check a graph like parametrus-cli validate: unknown node ids/ports, wrong types, cycles, missing inputs, script compile errors. Run after every change. With solve=true it also solves the graph (without CAD program) and reports node errors/warnings.",

@@ -20,9 +20,10 @@ namespace Parametrus.Mcp
         private const string Usage = @"parametrus-mcp - Model Context Protocol server (stdio) for Parametrus graphs
 
   parametrus-mcp [--root <folder>]... [--file <graph.prmtrs>] [--apply-mode propose|direct]
-            [--read-only] [--allow-scripts]
+            [--read-only] [--allow-scripts] [--no-live]
 
-  --root <folder>      folder whose .prmtrs files the agent may read and write (repeatable; default: current folder)
+  --root <folder>      folder whose .prmtrs files the agent may read and write (repeatable: give every folder you share; default: current folder)
+  --no-live            do not use the project open in a running Parametrus editor (default: use it when the editor allows it)
   --file <graph.prmtrs> graph used when a tool call gives no file (its folder is allowed too)
   --apply-mode         propose (default): graph_patch needs a preview and its proposal token before it writes
                        direct: graph_patch with apply=true writes at once (a version is saved first either way)
@@ -30,7 +31,7 @@ namespace Parametrus.Mcp
   --allow-scripts      allow solving graphs with C#/Python script nodes (runs their code in this process)
 
 Connect it to AI programs (merges into their configuration file, keeps other servers, makes a backup first):
-  parametrus-mcp install   [--client claude-desktop|claude-code|cursor|lm-studio|windsurf|all-detected]... [--root <folder>]
+  parametrus-mcp install   [--client claude-desktop|claude-desktop-store|claude-code|cursor|lm-studio|windsurf|all-detected]... [--root <folder>]...
                            [--apply-mode propose|direct] [--read-only] [--allow-scripts]
   parametrus-mcp uninstall [--client ...]
   parametrus-mcp status
@@ -47,6 +48,7 @@ Client configuration (Claude Desktop, claude_desktop_config.json):
             if (args.Length > 0 && (args[0] == "install" || args[0] == "uninstall" || args[0] == "status" || args[0] == "config"))
                 return McpSetup.Run(args, Usage);
             var opt = new AgentOptions();
+            bool noLive = false;
             try
             {
                 for (int i = 0; i < args.Length; i++)
@@ -65,6 +67,7 @@ Client configuration (Claude Desktop, claude_desktop_config.json):
                             break;
                         case "--read-only": opt.ReadOnly = true; break;
                         case "--allow-scripts": opt.AllowScripts = true; break;
+                        case "--no-live": noLive = true; break;
                         default: throw new ArgumentException($"Unknown option '{args[i]}'.");
                     }
             }
@@ -73,6 +76,7 @@ Client configuration (Claude Desktop, claude_desktop_config.json):
                 Console.Error.WriteLine(ex.Message + "\n\n" + Usage);
                 return 2;
             }
+            if (!noLive) opt.Live = new LiveEditorLink();
             var stdin = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
             var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
             var tools = new AgentTools(opt);

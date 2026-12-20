@@ -42,8 +42,18 @@ namespace Parametrus.Core.Mcp
     /// <summary>What the user chooses in the dialog (or on the command line).</summary>
     public sealed class McpSettings
     {
-        /// <summary>Folder whose graph files the agent may read and write.</summary>
-        public string Root { get; set; }
+        /// <summary>Folders whose graph files the agent may read and write (one "--root" each).</summary>
+        public List<string> Roots { get; } = new List<string>();
+        /// <summary>The first folder (compatibility with code that used a single folder); setting replaces all folders.</summary>
+        public string Root
+        {
+            get => Roots.FirstOrDefault();
+            set { Roots.Clear(); if (!string.IsNullOrWhiteSpace(value)) Roots.Add(value); }
+        }
+        /// <summary>Joins folders for storing them in one setting (the character | cannot be part of a Windows path).</summary>
+        public static string JoinRoots(IEnumerable<string> roots) => string.Join("|", roots.Where(r => !string.IsNullOrWhiteSpace(r)));
+        public static List<string> SplitRoots(string text) =>
+            (text ?? "").Split('|').Select(r => r.Trim()).Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         /// <summary>"propose" (default: preview and proposal token before writing) or "direct".</summary>
         public string ApplyMode { get; set; } = "propose";
         public bool ReadOnly { get; set; }
@@ -114,6 +124,29 @@ namespace Parametrus.Core.Mcp
             list.Add(new McpClient { Id = "claude-desktop", Name = "Claude Desktop", ConfigPath = Path.Combine(desktopDir, "claude_desktop_config.json"), Detected = Directory.Exists(desktopDir), Note = note ?? "Restart Claude Desktop afterwards." });
 
             var claudeJson = Path.Combine(p.Home, ".claude.json");
+            // newer Claude Desktop (Store) versions read %LOCALAPPDATA%\Claude-Data\claude_*\claude_desktop_config.json
+            if (p.Windows)
+            {
+                string dataDir = null, cfg = null;
+                bool found = false;
+                try
+                {
+                    var root = Path.Combine(p.LocalAppData, "Claude-Data");
+                    if (Directory.Exists(root))
+                    {
+                        var dirs = Directory.GetDirectories(root, "claude_*").OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToList();
+                        // the one that has the file; else the most recently used one
+                        dataDir = dirs.FirstOrDefault(d => File.Exists(Path.Combine(d, "claude_desktop_config.json"))) ??
+                                  dirs.OrderByDescending(d => Directory.GetLastWriteTimeUtc(d)).FirstOrDefault();
+                        found = dataDir != null;
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                cfg = Path.Combine(dataDir ?? Path.Combine(p.LocalAppData, "Claude-Data", "claude_"), "claude_desktop_config.json");
+                list.Add(new McpClient { Id = "claude-desktop-store", Name = "Claude Desktop (Store, Claude-Data)", ConfigPath = cfg, Detected = found, Note = "Restart Claude Desktop afterwards." });
+            }
+
             list.Add(new McpClient { Id = "claude-code", Name = "Claude Code (all projects)", ConfigPath = claudeJson, Detected = File.Exists(claudeJson) || Directory.Exists(Path.Combine(p.Home, ".claude")), TypedEntry = true, Note = "User scope. Alternative: the command below." });
 
             var cursorDir = Path.Combine(p.Home, ".cursor");
@@ -160,7 +193,7 @@ namespace Parametrus.Core.Mcp
             if (launch == null || !launch.Found) throw new ArgumentException("The MCP server (parametrus-mcp) was not found.");
             var args = new JsonArray();
             foreach (var a in launch.Args) args.Add(a);
-            if (!string.IsNullOrWhiteSpace(s?.Root)) { args.Add("--root"); args.Add(s.Root); }
+            foreach (var r in (s?.Roots ?? new List<string>()).Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase)) { args.Add("--root"); args.Add(r); }
             args.Add("--apply-mode"); args.Add(string.Equals(s?.ApplyMode, "direct", StringComparison.OrdinalIgnoreCase) ? "direct" : "propose");
             if (s?.ReadOnly == true) args.Add("--read-only");
             if (s?.AllowScripts == true) args.Add("--allow-scripts");

@@ -56,7 +56,15 @@ namespace Parametrus.Core.Serialization
         public static HistoryEntry Snapshot(string file, string reason, int keep = DefaultKeep, int days = DefaultDays)
         {
             if (!File.Exists(file)) return null;
-            var bytes = File.ReadAllBytes(file);
+            return SnapshotBytes(file, File.ReadAllBytes(file), reason, keep, days);
+        }
+
+        /// <summary>Stores <paramref name="text"/> as a new version of <paramref name="file"/> (for a graph that is open in the editor and differs from the file on disk).</summary>
+        public static HistoryEntry SnapshotText(string file, string text, string reason, int keep = DefaultKeep, int days = DefaultDays) =>
+            SnapshotBytes(file, new UTF8Encoding(false).GetBytes(text ?? ""), reason, keep, days);
+
+        private static HistoryEntry SnapshotBytes(string file, byte[] bytes, string reason, int keep, int days)
+        {
             var hash = Hash(bytes);
             var dir = HistoryDir(file);
             var list = Load(dir);

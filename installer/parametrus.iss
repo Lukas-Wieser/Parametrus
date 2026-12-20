@@ -64,11 +64,62 @@ Name: "{group}\{cm:UninstallProgram,Parametrus}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Parametrus"; Filename: "{app}\Parametrus.exe"; Tasks: desktopicon
 
 [Run]
-; the agent may use the graphs in Documents; propose mode (changes are shown first). runasoriginaluser: the settings of the user who installs, not of the administrator account of a UAC prompt
-Filename: "{app}\mcp\parametrus-mcp.exe"; Parameters: "install --client claude-desktop --root ""{userdocs}"" --apply-mode propose"; Tasks: mcp; Flags: runhidden runasoriginaluser
+; the agent may use the folders of the page "Folders for the AI agent" (default: Documents); propose mode (changes are shown first). runasoriginaluser: the settings of the user who installs, not of the administrator account of a UAC prompt
+Filename: "{app}\mcp\parametrus-mcp.exe"; Parameters: "{code:McpInstallParams}"; Tasks: mcp; Flags: runhidden runasoriginaluser
 ; no automatic start: Parametrus must be started after Tekla (otherwise it cannot connect)
 ; user settings, components and graphs in %AppData%\Parametrus stay when uninstalling (the old %AppData%\Nodus is copied there at the first start)
 
 [UninstallRun]
 ; take the server out of the settings of the AI programs it was connected to (nothing happens if it was never connected)
 Filename: "{app}\mcp\parametrus-mcp.exe"; Parameters: "uninstall"; Flags: runhidden skipifdoesntexist; RunOnceId: "RemoveMcp"
+
+[Code]
+var
+  McpFoldersPage: TWizardPage;
+  McpFoldersMemo: TNewMemo;
+
+procedure InitializeWizard;
+var
+  Info: TNewStaticText;
+begin
+  { one folder per line: every line becomes an own --root of parametrus-mcp }
+  McpFoldersPage := CreateCustomPage(wpSelectTasks, 'Folders for the AI agent',
+    'Which folders may the AI agent use?');
+  Info := TNewStaticText.Create(McpFoldersPage);
+  Info.Parent := McpFoldersPage.Surface;
+  Info.Caption := 'The agent can read and change the Parametrus graphs (.prmtrs) in these folders. One folder per line. ' +
+                  'You can change the list later in Parametrus (Help > Connect AI agent).';
+  Info.AutoSize := False;
+  Info.WordWrap := True;
+  Info.Width := McpFoldersPage.SurfaceWidth;
+  Info.Height := ScaleY(32);
+  McpFoldersMemo := TNewMemo.Create(McpFoldersPage);
+  McpFoldersMemo.Parent := McpFoldersPage.Surface;
+  McpFoldersMemo.Top := Info.Height + ScaleY(8);
+  McpFoldersMemo.Width := McpFoldersPage.SurfaceWidth;
+  McpFoldersMemo.Height := McpFoldersPage.SurfaceHeight - McpFoldersMemo.Top;
+  McpFoldersMemo.ScrollBars := ssVertical;
+  McpFoldersMemo.WordWrap := False;
+  McpFoldersMemo.Lines.Text := ExpandConstant('{userdocs}');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (McpFoldersPage <> nil) and (PageID = McpFoldersPage.ID) and not WizardIsTaskSelected('mcp');
+end;
+
+{ install options for parametrus-mcp: Claude Desktop (also the Store version, if it is there), one --root per folder }
+function McpInstallParams(Param: String): String;
+var
+  I: Integer;
+  Line: String;
+begin
+  Result := 'install --client claude-desktop --client claude-desktop-store';
+  for I := 0 to McpFoldersMemo.Lines.Count - 1 do
+  begin
+    Line := Trim(McpFoldersMemo.Lines[I]);
+    if Line <> '' then
+      Result := Result + ' --root "' + RemoveBackslashUnlessRoot(Line) + '"';
+  end;
+  Result := Result + ' --apply-mode propose';
+end;

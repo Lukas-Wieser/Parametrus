@@ -121,6 +121,9 @@ namespace Parametrus.Mcp
             sb.AppendLine("Solving (node_output) runs on a copy with all Tekla/FreeCAD/Blender nodes switched off: pure calculation works, nothing is created in a model. " +
                           "Baking into a host program is not available to you; the user does that in the editor." +
                           (o.AllowScripts ? "" : " Graphs with C#/Python script nodes are not solved here (the user can allow it with --allow-scripts); they are still compiled and checked."));
+            if (o.Live != null)
+                sb.AppendLine("Live editor: call editor_info first. When the user has a Parametrus editor open with live access, tools without \"file\" work on the project open there (including unsaved changes); " +
+                              "your changes appear at once and the user can undo them in the editor. Changes to Tekla/FreeCAD/Blender nodes are never solved by you: the editor does not write to a host after an agent change; the user does that.");
             sb.AppendLine("Files: .prmtrs files in " + string.Join("; ", o.Roots) + (o.DefaultFile != null ? ". Default file: " + o.DefaultFile : ". Give \"file\" in every call."));
             return sb.ToString().TrimEnd();
         }

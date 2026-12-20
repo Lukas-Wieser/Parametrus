@@ -15,6 +15,7 @@ using System.Text.Json.Nodes;
 using Parametrus.Cli;
 using Parametrus.Core.Data;
 using Parametrus.Core.Graph;
+using Parametrus.Core.Mcp;
 using Parametrus.Core.Serialization;
 
 namespace Parametrus.Agent
@@ -39,6 +40,8 @@ namespace Parametrus.Agent
         public bool AllowScripts { get; set; }
         /// <summary>No write tools at all.</summary>
         public bool ReadOnly { get; set; }
+        /// <summary>Connection to the project open in the running editor (null = files only).</summary>
+        public ILiveEditor Live { get; set; }
     }
 
     public sealed class ToolException : Exception { public ToolException(string m) : base(m) { } }
@@ -61,8 +64,10 @@ namespace Parametrus.Agent
         public JsonNode Call(string tool, JsonObject args)
         {
             args = args ?? new JsonObject();
+            _liveInfoLoaded = false; _liveInfo = null;
             switch (tool)
             {
+                case "editor_info": return EditorInfo();
                 case "catalog_search": return CatalogSearch(args);
                 case "node_describe": return NodeDescribe(args);
                 case "docs_read": return DocsRead(args);
@@ -135,7 +140,7 @@ namespace Parametrus.Agent
         private JsonNode GraphGet(JsonObject a)
         {
             var file = Resolve(a);
-            var doc = Load(file);
+            var doc = Parse(ReadText(file), file);
             var res = GraphValidator.Validate(doc.ToJsonString(), new ValidationOptions { CheckScripts = false });
             var nodes = (doc["nodes"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
             var wanted = (a["nodes"] as JsonArray)?.Select(x => (string)x).ToList();
@@ -234,7 +239,7 @@ namespace Parametrus.Agent
         private JsonNode GraphValidate(JsonObject a)
         {
             var file = Resolve(a);
-            var text = File.ReadAllText(file);
+            var text = ReadText(file);
             var opt = new ValidationOptions { Host = Str(a, "host")?.ToLowerInvariant(), Solve = Bool(a, "solve", false), CheckScripts = Bool(a, "check_scripts", true) };
             if (opt.Host != null && !NodeLibraries.Hosts.Contains(opt.Host)) throw new ToolException("host must be tekla, freecad or blender.");
             var res = GraphValidator.Validate(text, opt);
@@ -255,7 +260,7 @@ namespace Parametrus.Agent
         private JsonNode NodeOutput(JsonObject a)
         {
             var file = Resolve(a);
-            var res = GraphValidator.Validate(File.ReadAllText(file), new ValidationOptions { Solve = true });
+            var res = GraphValidator.Validate(ReadText(file), new ValidationOptions { Solve = true });
             if (!res.Ok) return new JsonObject { ["solved"] = false, ["note"] = "The graph has errors; fix them first.", ["validation"] = ValidationJson(res, file) };
             RequireScriptConsent(res.Graph);
             GraphValidator.SolveWithoutHost(res);
@@ -309,7 +314,7 @@ namespace Parametrus.Agent
         {
             NoWrite();
             var file = Resolve(a, mustExist: false);
-            if (File.Exists(file)) throw new ToolException($"{file} exists already.");
+            if (IsLive(file) || File.Exists(file)) throw new ToolException($"{file} exists already.");
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             var doc = new JsonObject
             {
@@ -330,7 +335,7 @@ namespace Parametrus.Agent
             if (ops.Count == 0) throw new ToolException("\"ops\" is empty.");
             var apply = Bool(a, "apply", false);
             var reason = Str(a, "reason");
-            var text = File.ReadAllText(file);
+            var text = ReadText(file);
             var doc = Parse(text, file);
             var patch = GraphPatch.Apply(doc, ops);
             var fileHash = Sha(text);
@@ -383,14 +388,32 @@ namespace Parametrus.Agent
             if (res.Errors > before.Errors && !Bool(a, "allow_errors", false))
                 throw new ToolException("The patch adds validation errors; refusing to write. Fix it, or pass allow_errors=true if this is intended.");
 
-            GraphHistory.Snapshot(file, "agent: before " + (reason ?? "patch"));
-            var undoTo = GraphHistory.List(file).LastOrDefault()?.Id; // the state before this patch (an older identical snapshot counts)
-            File.WriteAllText(file, Json.Compact(after) + "\n", new UTF8Encoding(false));
-            var snap = GraphHistory.Snapshot(file, "agent: " + (reason ?? $"{patch.Applied} operation(s)"));
+            var newText = Json.Compact(after) + "\n";
+            var snapReason = "agent: " + (reason ?? $"{patch.Applied} operation(s)");
+            string undoTo, versionId;
+            if (IsLive(file))
+            {
+                bool saved = file != UntitledToken;
+                if (saved) GraphHistory.SnapshotText(file, text, "agent: before " + (reason ?? "patch"));
+                undoTo = saved ? GraphHistory.List(file).LastOrDefault()?.Id : null;
+                var note = _opt.Live.Set(newText, reason ?? "agent", LiveEditor.Hash(text));
+                versionId = saved ? GraphHistory.SnapshotText(file, newText, snapReason)?.Id : null;
+                result["live"] = true;
+                if (note != null) result["editor"] = note;
+            }
+            else
+            {
+                GraphHistory.Snapshot(file, "agent: before " + (reason ?? "patch"));
+                undoTo = GraphHistory.List(file).LastOrDefault()?.Id; // the state before this patch (an older identical snapshot counts)
+                File.WriteAllText(file, newText, new UTF8Encoding(false));
+                versionId = GraphHistory.Snapshot(file, snapReason)?.Id;
+            }
             result["applied"] = true;
-            result["version"] = snap?.Id;
+            result["version"] = versionId;
             result["undo_to"] = undoTo;
-            result["undo"] = "history_restore with id=undo_to takes this change back (history_diff shows what differs).";
+            result["undo"] = undoTo == null
+                ? "The user can take this change back with Undo (Ctrl+Z) in the editor."
+                : "history_restore with id=undo_to takes this change back (history_diff shows what differs); in the editor Undo (Ctrl+Z) does the same.";
             _proposals.Remove(opsHash.Substring(0, 12));
             return result;
         }
@@ -429,7 +452,7 @@ namespace Parametrus.Agent
         private JsonNode HistoryDiff(JsonObject a)
         {
             var file = Resolve(a);
-            JsonObject Get(string id) => id == null || id == "current" ? Load(file) : Parse(GraphHistory.ReadText(file, id), id);
+            JsonObject Get(string id) => id == null || id == "current" ? Parse(ReadText(file), file) : Parse(GraphHistory.ReadText(file, id), id);
             var from = Str(a, "from");
             if (from == null) throw new ToolException("\"from\" (version id from history_list) is required; \"to\" defaults to the current file.");
             var d = GraphDiff.Compare(Get(from), Get(Str(a, "to")));
@@ -443,6 +466,16 @@ namespace Parametrus.Agent
             NoWrite();
             var file = Resolve(a);
             var id = Str(a, "id") ?? throw new ToolException("\"id\" (version id from history_list) is required.");
+            if (IsLive(file))
+            {
+                if (file == UntitledToken) throw new ToolException("The open graph was never saved, so it has no versions.");
+                var old = GraphHistory.ReadText(file, id);
+                var cur = ReadText(file);
+                GraphHistory.SnapshotText(file, cur, "before restore of " + id);
+                var note = _opt.Live.Set(old, "restore of " + id, LiveEditor.Hash(cur));
+                var ev = GraphHistory.SnapshotText(file, old, "restore of " + id);
+                return new JsonObject { ["file"] = file, ["live"] = true, ["restored"] = id, ["new_version"] = ev?.Id, ["editor"] = note, ["note"] = "The open graph in the editor was replaced (Undo works there). The state before was kept as its own version." };
+            }
             var e = GraphHistory.Restore(file, id);
             return new JsonObject { ["file"] = file, ["restored"] = id, ["new_version"] = e?.Id, ["note"] = "The state before the restore was kept as its own version." };
         }
@@ -454,10 +487,65 @@ namespace Parametrus.Agent
             if (_opt.ReadOnly) throw new ToolException("The server runs read-only (--read-only); this tool changes files.");
         }
 
+        /// <summary>Name of the open graph when it was never saved (no path).</summary>
+        public const string UntitledToken = "live:untitled";
+        private LiveState _liveInfo;
+        private bool _liveInfoLoaded;
+
+        /// <summary>The project open in the editor, when live access is possible and allowed (else null).</summary>
+        private LiveState LiveInfo()
+        {
+            if (_opt.Live == null) return null;
+            if (!_liveInfoLoaded)
+            {
+                _liveInfoLoaded = true;
+                try { _liveInfo = _opt.Live.Info(); } catch (Exception ex) when (!(ex is ToolException)) { _liveInfo = null; }
+            }
+            return _liveInfo != null && _liveInfo.Enabled ? _liveInfo : null;
+        }
+
+        private static bool SamePath(string a, string b) =>
+            string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+        /// <summary>The file is the project open in the editor: reading and writing go through the editor.</summary>
+        private bool IsLive(string file)
+        {
+            var li = LiveInfo();
+            if (li == null) return false;
+            return file == UntitledToken ? li.File == null : li.File != null && SamePath(file, li.File);
+        }
+
+        private string ReadText(string file) => IsLive(file) ? _opt.Live.Get() : File.ReadAllText(file);
+
+        private JsonNode EditorInfo()
+        {
+            var o = new JsonObject();
+            if (_opt.Live == null) { o["editor"] = "not available"; return o; }
+            LiveState li = null;
+            try { li = _opt.Live.Info(); } catch (Exception ex) when (!(ex is ToolException)) { }
+            if (li == null) { o["editor"] = "not running"; o["note"] = "No Parametrus editor was found. Work on .prmtrs files in the allowed folders."; return o; }
+            o["editor"] = "running";
+            o["live_access"] = li.Enabled;
+            if (!li.Enabled) { o["note"] = "The user switched live access off (Help > Connect AI agent in the editor). Work on files."; return o; }
+            o["file"] = li.File ?? UntitledToken;
+            o["saved"] = li.File != null;
+            o["unsaved_changes"] = li.Dirty;
+            o["solving"] = li.Solving;
+            o["note"] = "Tools without \"file\" (or file=\"live\") work on this open project; changes appear in the editor and can be undone there. The editor decides itself whether to solve afterwards.";
+            return o;
+        }
+
         private string Resolve(JsonObject a, bool mustExist = true)
         {
-            var f = Str(a, "file") ?? _opt.DefaultFile ?? throw new ToolException("\"file\" (path of a .prmtrs file) is required.");
+            var f = Str(a, "file");
+            var li = LiveInfo();
+            bool wantsLive = string.Equals(f, "live", StringComparison.OrdinalIgnoreCase);
+            if (li != null && (wantsLive || (f == null && _opt.DefaultFile == null))) return li.File ?? UntitledToken;
+            if (wantsLive) throw new ToolException("No editor with live access is running (editor_info says why). Give the path of a .prmtrs file.");
+            f = f ?? _opt.DefaultFile ?? throw new ToolException("\"file\" (path of a .prmtrs file) is required.");
             var full = Path.GetFullPath(f, _opt.Roots[0]);
+            // the project open in the editor is shared on purpose (live access is a setting of the editor), also outside the folders
+            if (li?.File != null && SamePath(full, li.File)) return full;
             if (!Parametrus.Core.Compat.LegacyNames.IsGraphFile(full)) throw new ToolException("Only .prmtrs files (and old .nodus files) can be used.");
             var cmp = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             bool inside = _opt.Roots.Any(r =>
@@ -465,12 +553,10 @@ namespace Parametrus.Agent
                 var root = Path.GetFullPath(r).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 return full.StartsWith(root, cmp);
             });
-            if (!inside) throw new ToolException($"{full} is outside the allowed folders ({string.Join("; ", _opt.Roots)}). The user can allow more with --root.");
+            if (!inside) throw new ToolException($"{full} is outside the allowed folders ({string.Join("; ", _opt.Roots)}). The user can allow more folders (Help > Connect AI agent, or --root).");
             if (mustExist && !File.Exists(full)) throw new ToolException($"{full} does not exist (graph_new creates a file).");
             return full;
         }
-
-        private static JsonObject Load(string file) => Parse(File.ReadAllText(file), file);
 
         private static JsonObject Parse(string text, string what)
         {
