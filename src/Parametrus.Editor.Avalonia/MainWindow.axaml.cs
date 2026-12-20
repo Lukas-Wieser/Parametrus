@@ -94,8 +94,9 @@ namespace Parametrus.Editor.Avalonia
 
             UpdateInspector();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            timer.Tick += (s, e) => UpdateHostStatus();
+            timer.Tick += (s, e) => { UpdateHostStatus(); UpdateMcpStatus(); };
             timer.Start();
+            UpdateMcpStatus();
             Opened += (s, e) => { UpdateHostStatus(); _canvas.Focus(); _ = AutoCheckForUpdate(); };
         }
 
@@ -375,6 +376,32 @@ namespace Parametrus.Editor.Avalonia
         private bool _checking;
 
         /// <summary>Click on the connection status (status bar): checks the connection now and reports the result.</summary>
+        private void OnMcpTextClick(object sender, PointerReleasedEventArgs e)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            e.Handled = true;
+            OnConnectAgent(sender, null);
+        }
+
+        /// <summary>Status bar: which AI agents (parametrus-mcp processes) are connected right now.</summary>
+        internal void UpdateMcpStatus(System.Collections.Generic.IReadOnlyList<Parametrus.Core.Mcp.McpSession> sessions = null)
+        {
+            sessions = sessions ?? Parametrus.Core.Mcp.McpPresence.List();
+            McpText.Inlines.Clear();
+            if (sessions.Count == 0)
+            {
+                McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("○ AI agent: not connected") { Foreground = EditorTheme.TextDim });
+                ToolTip.SetTip(McpText, "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (Help > Connect AI agent).");
+                return;
+            }
+            var name = sessions.Count == 1
+                ? (string.IsNullOrWhiteSpace(sessions[0].Client) ? "connected" : sessions[0].Client + " connected")
+                : sessions.Count + " connected";
+            McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("● AI agent: " + name) { Foreground = EditorTheme.PortOut });
+            ToolTip.SetTip(McpText, string.Join("\n", sessions.Select(s =>
+                $"{(string.IsNullOrWhiteSpace(s.Client) ? "MCP client" : s.Client)} ({s.Mode}), folders: {string.Join("; ", s.Roots)}")) + "\n\nClick to open Help > Connect AI agent.");
+        }
+
         private void OnHostTextClick(object sender, PointerReleasedEventArgs e)
         {
             if (e.InitialPressMouseButton != MouseButton.Left) return;

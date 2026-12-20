@@ -8,8 +8,10 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using Parametrus.Agent;
+using Parametrus.Core.Mcp;
 
 namespace Parametrus.Mcp
 {
@@ -75,7 +77,24 @@ Client configuration (Claude Desktop, claude_desktop_config.json):
             var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
             var tools = new AgentTools(opt);
             Console.Error.WriteLine($"parametrus-mcp: ready ({opt.Mode.ToString().ToLowerInvariant()} mode{(opt.ReadOnly ? ", read-only" : "")}); folders: {string.Join("; ", opt.Roots.Count == 0 ? new System.Collections.Generic.List<string> { Directory.GetCurrentDirectory() } : opt.Roots)}");
-            new McpServer(tools, stdin, stdout, Console.Error).Run();
+            var server = new McpServer(tools, stdin, stdout, Console.Error);
+            // presence file: the editor shows "AI agent connected" in its status bar while this process runs
+            var session = new McpSession
+            {
+                Pid = System.Diagnostics.Process.GetCurrentProcess().Id,
+                Roots = (opt.Roots.Count == 0 ? new System.Collections.Generic.List<string> { Directory.GetCurrentDirectory() } : opt.Roots).ToArray(),
+                Mode = opt.ReadOnly ? "read-only" : opt.Mode.ToString().ToLowerInvariant(),
+                StartedUtc = DateTime.UtcNow,
+            };
+            var presence = McpPresence.Write(session);
+            server.ClientIdentified += c => { session.Client = c; presence = McpPresence.Write(session) ?? presence; };
+            using (var beat = new System.Threading.Timer(_ => McpPresence.Touch(presence), null,
+                       TimeSpan.FromSeconds(McpPresence.HeartbeatSeconds), TimeSpan.FromSeconds(McpPresence.HeartbeatSeconds)))
+            {
+                AppDomain.CurrentDomain.ProcessExit += (s, e) => McpPresence.Remove(presence);
+                server.Run();
+            }
+            McpPresence.Remove(presence);
             return 0;
         }
 
