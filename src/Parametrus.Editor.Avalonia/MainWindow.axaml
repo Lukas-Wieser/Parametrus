@@ -120,6 +120,9 @@
       <!-- connection status of the host program: a click checks the connection and reports the result -->
       <TextBlock x:Name="UpdateText" DockPanel.Dock="Right" Margin="8,3" VerticalAlignment="Center" Cursor="Hand" IsVisible="False"
                  Background="Transparent" FontWeight="SemiBold" PointerReleased="OnUpdateTextClick" ToolTip.Tip="Show the new version" />
+      <!-- AI agent (MCP): green while a parametrus-mcp process is running; a click opens Help > Connect AI agent -->
+      <TextBlock x:Name="McpText" DockPanel.Dock="Right" Margin="8,3" VerticalAlignment="Center" Cursor="Hand"
+                 Background="Transparent" PointerReleased="OnMcpTextClick" />
       <TextBlock x:Name="HostText" DockPanel.Dock="Right" Margin="8,3" VerticalAlignment="Center" Cursor="Hand"
                  Background="Transparent" PointerReleased="OnHostTextClick" />
       <!-- running solution: elapsed time and a cancel button (the window stays usable while the host program works) -->

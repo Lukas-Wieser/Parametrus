@@ -32,6 +32,9 @@ namespace Parametrus.Mcp
             _tools = tools; _in = input; _out = output; _log = log;
         }
 
+        /// <summary>Raised with the client's name and version from the initialize request ("claude-ai 0.1.0").</summary>
+        public event Action<string> ClientIdentified;
+
         public void Run()
         {
             string line;
@@ -83,6 +86,9 @@ namespace Parametrus.Mcp
 
         private JsonObject Initialize(JsonObject p)
         {
+            var ci = p?["clientInfo"] as JsonObject;
+            if (ci != null && (string)ci["name"] != null)
+                ClientIdentified?.Invoke(((string)ci["name"] + " " + (string)ci["version"]).Trim());
             var asked = (string)p?["protocolVersion"];
             var version = KnownVersions.Contains(asked) ? asked : KnownVersions[0];
             return new JsonObject
