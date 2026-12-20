@@ -104,4 +104,13 @@ namespace Parametrus.Blender
 {
     [Node("blender.view.lines", "Show Lines", "Blender", "Display", Description = "Shows polylines as coloured tubes in Blender (e.g. analysis results coloured by utilization, from any host program's model). One object per colour in the collection 'Parametrus Results'.", Keywords = "display result colour deformed lines tube overlay")]
     public sealed class BlLinesNode : BridgeLinesNode<BlObject, BlenderBinding> { }
+
+    [Node("blender.view.members", "Show Members", "Blender", "Display", Description = "Shows members with their real cross sections along given centre lines in Blender, e.g. analysis members along their deformed shape (exaggerated deformation, true profile size), coloured per member. One object per member in the collection 'Parametrus Results'.", Keywords = "display result deformed profile sweep overlay members")]
+    public sealed class BlMembersNode : BridgeMembersNode<BlObject, BlenderBinding> { }
+
+    [Node("blender.view.arrows", "Show Arrows", "Blender", "Display", Description = "Shows force vectors as arrows in Blender (applied loads, support reactions); switch them on and off with Run. One object per arrow in the collection 'Parametrus Results'.", Keywords = "display forces loads reactions arrows vectors overlay")]
+    public sealed class BlArrowsNode : BridgeArrowsNode<BlObject, BlenderBinding> { }
+
+    [Node("blender.view.supports", "Show Supports", "Blender", "Display", Description = "Shows support symbols in Blender (Fixed = box, Pinned = cone, Roller = sphere); switch them on and off with Run.", Keywords = "display supports bearings lager overlay symbols")]
+    public sealed class BlSupportsNode : BridgeSupportsNode<BlObject, BlenderBinding> { }
 }

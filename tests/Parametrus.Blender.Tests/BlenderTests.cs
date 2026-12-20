@@ -143,6 +143,65 @@ namespace Parametrus.Blender.Tests
             Assert.Equal(0, Curves());
         }
 
+        private static int ResultObjects() => ((JsonArray)Call("python", new JsonObject { ["code"] =
+            "c = bpy.data.collections.get('Parametrus Results')\nresult = [o.name for o in c.objects] if c else []" })).Count;
+
+        [Fact]
+        public void ShowArrowsAndSupports_AreSwitchable()
+        {
+            if (!Available()) return;
+            var g = new NodeGraph();
+            var a = g.Add(new BlArrowsNode());
+            Set(a, "Points", new[] { new Point3(0, 0, 0), new Point3(1000, 0, 0), new Point3(2000, 0, 0) });
+            Set(a, "Vectors", new[] { new Vector3(0, 0, 10), new Vector3(0, 0, 5), new Vector3(0, 0, 0) });   // zero force: no arrow
+            var s = g.Add(new BlSupportsNode());
+            Set(s, "Points", new[] { new Point3(0, 0, 0), new Point3(2000, 0, 0), new Point3(4000, 0, 0), new Point3(6000, 0, 0) });
+            Set(s, "Types", new[] { "Fixed", "Pinned", "Roller", "Spring" });
+            g.Solve();
+            Assert.Equal(2, (int)a.Outputs[0].Data.FirstItem);
+            Assert.Equal(4, (int)s.Outputs[0].Data.FirstItem);
+            Assert.Equal(6, ResultObjects());
+            // the longest arrow is 1000 mm long and ends at its point (tip at point): from z = -1000 to 0
+            var zr = ((JsonArray)Call("python", new JsonObject { ["code"] =
+                "o = [o for o in bpy.data.collections['Parametrus Results'].objects if o.name.startswith('Arrows 0')][0]\n" +
+                "zs=[(o.matrix_world @ v.co).z for v in o.data.vertices]\nresult=[min(zs)/SCALE, max(zs)/SCALE]" })).Select(v => v.GetValue<double>()).ToArray();
+            Assert.Equal(-1000, zr[0], 0); Assert.Equal(0, zr[1], 0);
+            Set(a, "Run", false); a.Expire();
+            g.Solve();
+            Assert.Equal(4, ResultObjects());                    // arrows off, supports remain
+            Set(s, "Run", false); s.Expire();
+            g.Solve();
+            Assert.Equal(0, ResultObjects());
+        }
+
+        [Fact]
+        public void ShowMembers_SweepsTheRealProfileAlongTheCentreLine()
+        {
+            if (!Available()) return;
+            var g = new NodeGraph();
+            var n = g.Add(new BlMembersNode());
+            // IPE200 bent in the middle by 100 mm: strong axis (height 200) vertical, width 100 along Y
+            var axis = new Polyline3(new[] { new Point3(0, 0, 0), new Point3(1500, 0, -100), new Point3(3000, 0, 0) });
+            Set(n, "Axes", new[] { axis });
+            Set(n, "Profiles", new[] { "IPE200" });
+            Set(n, "Width Directions", new[] { new Vector3(0, 1, 0) });
+            Set(n, "Colours", new[] { "#FF8000" });
+            g.Solve();
+            Assert.Equal(1, (int)n.Outputs[0].Data.FirstItem);
+            var bb = ((JsonArray)Call("python", new JsonObject { ["code"] =
+                "o = [o for o in bpy.data.collections['Parametrus Results'].objects][0]\n" +
+                "import mathutils\nxs=[v.co for v in o.data.vertices]\n" +
+                "result=[min(v.x for v in xs)/SCALE, max(v.x for v in xs)/SCALE, min(v.y for v in xs)/SCALE, max(v.y for v in xs)/SCALE, min(v.z for v in xs)/SCALE, max(v.z for v in xs)/SCALE]" }))
+                .Select(v => v.GetValue<double>()).ToArray();
+            Assert.InRange(bb[1] - bb[0], 3000, 3020);     // length (the end sections are tilted by the slope of the centre line)
+            Assert.Equal(100, bb[3] - bb[2], 0);           // flange width along Y
+            Assert.InRange(bb[5] - bb[4], 299, 306);       // 200 section height + 100 sag (+ tilt of the end sections)
+            Set(n, "Run", false);
+            n.Expire();
+            g.Solve();
+            Assert.Empty(((JsonArray)Call("python", new JsonObject { ["code"] = "result=[o.name for o in bpy.data.collections['Parametrus Results'].objects]" })));
+        }
+
         [Fact]
         public void BeamIsCreatedThenUpdatedInPlace()
         {
