@@ -32,6 +32,8 @@
 
     <TextBlock Text="Connect to" FontWeight="SemiBold" Margin="0,6,0,0" />
     <StackPanel x:Name="ClientList" Spacing="4" />
+    <TextBlock Classes="hint" TextWrapping="Wrap" FontWeight="SemiBold"
+               Text="Restart the AI program after connecting: Claude Desktop (quit it completely, also from the tray / menu bar, then start it again), and most other programs (Cursor, LM Studio, Windsurf, Claude Code sessions) read their MCP settings only at start. Only then Parametrus is connected; the status bar of the editor shows it." />
     <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
 
     <Expander Header="Another program, or by hand">
