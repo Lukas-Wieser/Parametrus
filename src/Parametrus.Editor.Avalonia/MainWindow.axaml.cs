@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -369,6 +370,8 @@ namespace Parametrus.Editor.Avalonia
                 { Enabled = McpInstallView.LiveAllowed, File = _w._file, Dirty = _w._canvas.IsDirty, Solving = _w._canvas.IsSolving });
             public string GetText() => OnUi(() => GraphSerializer.Serialize(_w._canvas.Graph));
             public Parametrus.Core.Mcp.LiveApplyResult Apply(string text, string reason, string expectHash) => OnUi(() => _w.ApplyFromAgent(text, reason, expectHash));
+            public JsonObject Layout(JsonObject request) => OnUi(() => _w._canvas.AgentLayout((string)request["text"]));
+            public JsonObject Image(JsonObject request) => OnUi(() => _w._canvas.AgentImage(request));
         }
 
         /// <summary>An agent replaced the open graph (UI thread). Undo (Ctrl+Z) takes it back.</summary>

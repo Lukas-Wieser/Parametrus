@@ -320,6 +320,14 @@ namespace Parametrus.Agent.Tests
                 if (expectHash != Parametrus.Core.Mcp.LiveEditor.Hash(Text)) throw new ToolException("changed");
                 Text = text; LastReason = reason; return "solved in the editor";
             }
+            /// <summary>Every node 200 x 100.</summary>
+            public JsonObject Layout(string text) => new JsonObject
+            {
+                ["sizes"] = new JsonObject((((JsonArray)JsonNode.Parse(text ?? Text)["nodes"])).Select(n =>
+                    System.Collections.Generic.KeyValuePair.Create((string)n["id"], (JsonNode)new JsonArray(200.0, 100.0)))),
+            };
+            public string Drawn;
+            public JsonObject Image(JsonObject request) { Drawn = (string)request["text"]; return new JsonObject { ["png"] = "AAAA", ["width"] = 10 }; }
         }
 
         private const string Empty = "{\"format\":\"parametrus-graph\",\"version\":1,\"nodes\":[],\"wires\":[]}";
@@ -369,6 +377,65 @@ namespace Parametrus.Agent.Tests
                 Assert.Throws<ToolException>(() => t.Call("graph_get", new JsonObject { ["file"] = Path.Combine(other.Path, "x.prmtrs") }));
             }
         }
+
+        private const string Pile =
+            "{\"ops\":[{\"op\":\"add_node\",\"type\":\"std.math.add\",\"id\":\"a\",\"x\":0,\"y\":0},{\"op\":\"add_node\",\"type\":\"std.math.add\",\"id\":\"b\",\"x\":0,\"y\":0}," +
+            "{\"op\":\"add_node\",\"type\":\"std.math.add\",\"id\":\"c\",\"x\":0,\"y\":0},{\"op\":\"add_node\",\"type\":\"std.math.add\",\"id\":\"d\",\"x\":0,\"y\":0}," +
+            "{\"op\":\"connect\",\"from\":\"a\",\"output\":0,\"to\":\"b\",\"input\":0},{\"op\":\"connect\",\"from\":\"c\",\"output\":0,\"to\":\"b\",\"input\":1}," +
+            "{\"op\":\"add_group\",\"name\":\"G\",\"members\":[\"a\",\"b\"]}]}";
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Arrange_removes_overlaps_and_keeps_wires_running_to_the_right(bool editor)
+        {
+            using (var d = new TempDir())
+            {
+                var live = editor ? new FakeEditor { Text = Empty, File = Path.Combine(d.Path, "p.prmtrs") } : null;
+                var opt = new AgentOptions { Mode = ApplyMode.Direct, Live = live };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                var file = Path.Combine(d.Path, "p.prmtrs");
+                File.WriteAllText(file, Empty);
+                var patch = (JsonObject)JsonNode.Parse(Pile);
+                patch["file"] = file;
+                patch["apply"] = true;
+                var piled = t.Call("graph_patch", patch);
+                Assert.True((int)piled["layout"]["node_overlaps"] > 0);
+
+                var r = t.Call("graph_patch", new JsonObject { ["file"] = file, ["apply"] = true, ["ops"] = new JsonArray(new JsonObject { ["op"] = "arrange" }) });
+                Assert.Equal(0, (int)r["layout"]["node_overlaps"]);
+                Assert.Equal(0, (int)r["layout"]["backward_wires"]);
+                Assert.Equal(0, (int)r["layout"]["group_overlaps"]);
+                var g = t.Call("graph_get", new JsonObject { ["file"] = file });
+                Assert.All((JsonArray)g["nodes"], n => Assert.True((double)n["w"] > 0 && (double)n["h"] > 0));
+                Assert.NotNull(g["groups"][0]["frame"]);
+                Assert.StartsWith(editor ? "measured" : "estimated", (string)g["layout"]["sizes"]);
+            }
+        }
+
+        [Fact]
+        public void Picture_of_a_preview_is_sent_as_an_image()
+        {
+            using (var d = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty, File = null };
+                var opt = new AgentOptions { Live = live };
+                opt.Roots.Add(d.Path);
+                var server = new McpServer(new AgentTools(opt), TextReader.Null, TextWriter.Null, TextWriter.Null);
+                var preview = server.Handle(Call("graph_patch", Patch(false)));
+                var token = (string)JsonNode.Parse((string)preview["result"]["content"][0]["text"])["proposal"];
+                var r = server.Handle(Call("graph_image", new JsonObject { ["proposal"] = token }))["result"];
+                Assert.Equal("image", (string)r["content"][1]["type"]);
+                Assert.Equal("AAAA", (string)r["content"][1]["data"]);
+                Assert.DoesNotContain("AAAA", (string)r["content"][0]["text"]);
+                Assert.Contains("std.math.add", live.Drawn);                      // the previewed graph, not the open one
+                Assert.Equal(Empty, live.Text);
+            }
+        }
+
+        private static string Call(string tool, JsonObject args) =>
+            new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = args } }.ToJsonString();
 
         [Fact]
         public void Propose_mode_and_switched_off_live_access_are_respected()

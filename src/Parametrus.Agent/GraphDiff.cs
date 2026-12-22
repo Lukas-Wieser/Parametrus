@@ -23,6 +23,7 @@ namespace Parametrus.Agent
             var added = new JsonArray();
             var removed = new JsonArray();
             var changed = new JsonArray();
+            var moved = new List<string>();
 
             foreach (var kv in b.Where(kv => !a.ContainsKey(kv.Key)))
             {
@@ -38,11 +39,14 @@ namespace Parametrus.Agent
             {
                 var changes = NodeChanges(a[kv.Key], kv.Value);
                 if (changes.Count == 0) continue;
+                if (changes.All(c => c.StartsWith("x: ") || c.StartsWith("y: "))) { moved.Add(Name(kv.Value)); continue; }
                 var o = Describe(kv.Value);
                 o["changes"] = new JsonArray(changes.Select(c => (JsonNode)c).ToArray());
                 changed.Add(o);
                 foreach (var c in changes) lines.Add($"~ {Name(kv.Value)}: {c}");
             }
+
+            if (moved.Count > 0) lines.Add(moved.Count <= 5 ? "~ moved: " + string.Join(", ", moved) : $"~ moved {moved.Count} nodes");
 
             var wa = Wires(before, a);
             var wb = Wires(after, b);
@@ -63,7 +67,7 @@ namespace Parametrus.Agent
             var result = new JsonObject
             {
                 ["identical"] = lines.Count == 0,
-                ["nodes_added"] = added, ["nodes_removed"] = removed, ["nodes_changed"] = changed,
+                ["nodes_added"] = added, ["nodes_removed"] = removed, ["nodes_changed"] = changed, ["nodes_moved"] = moved.Count,
                 ["wires_added"] = new JsonArray(wiresAdded.Select(w => (JsonNode)w).ToArray()),
                 ["wires_removed"] = new JsonArray(wiresRemoved.Select(w => (JsonNode)w).ToArray()),
                 ["summary"] = lines.Count == 0 ? "no changes" : string.Join("\n", lines.Take(maxLines)) + (lines.Count > maxLines ? $"\n... {lines.Count - maxLines} more" : ""),

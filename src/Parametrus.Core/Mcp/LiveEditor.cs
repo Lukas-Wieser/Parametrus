@@ -61,6 +61,13 @@ namespace Parametrus.Core.Mcp
         /// change is based on - refused when the user changed the graph meanwhile.
         /// </summary>
         LiveApplyResult Apply(string text, string reason, string expectHash);
+        /// <summary>
+        /// Node sizes as the editor draws them: <c>{"sizes":{"id":[w,h]}}</c>. <c>text</c> in the request: measure that graph
+        /// instead of the open one (nothing changes in the editor).
+        /// </summary>
+        JsonObject Layout(JsonObject request);
+        /// <summary>Picture of the open graph (or of <c>text</c>): <c>{"png": base64, "width", "height", "scale", "legend"}</c>.</summary>
+        JsonObject Image(JsonObject request);
     }
 
     public static class LiveEditor
@@ -122,7 +129,7 @@ namespace Parametrus.Core.Mcp
 
     /// <summary>
     /// The live service of the editor: a named pipe on which an agent (the MCP server) reads and changes the project that is open
-    /// in the editor. One JSON line per request and per reply: info, get, set. The pipe name and a secret token are published in a
+    /// in the editor. One JSON line per request and per reply: info, get, set, layout, image. The pipe name and a secret token are published in a
     /// file under %AppData% (only the user can read it); requests without the token are refused.
     /// </summary>
     public sealed class LiveEditorServer : IDisposable
@@ -212,6 +219,12 @@ namespace Parametrus.Core.Mcp
                         if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
                         var res = _host.Apply((string)req["text"] ?? "", (string)req["reason"], (string)req["expect_hash"]);
                         return new JsonObject { ["ok"] = res.Ok, ["error"] = res.Error, ["note"] = res.Note };
+                    case "layout":
+                    case "image":
+                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
+                        var answer = (string)req["op"] == "layout" ? _host.Layout(req) : _host.Image(req);
+                        answer["ok"] = true;
+                        return answer;
                     default: return Fail("Unknown operation.");
                 }
             }

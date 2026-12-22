@@ -51,6 +51,8 @@ namespace Parametrus.Agent
     {
         private readonly AgentOptions _opt;
         private readonly Dictionary<string, (string fileHash, string opsHash)> _proposals = new Dictionary<string, (string, string)>();
+        /// <summary>The graph as it would be after a previewed patch (for graph_image).</summary>
+        private readonly Dictionary<string, (string file, string text)> _previews = new Dictionary<string, (string, string)>();
 
         public AgentTools(AgentOptions options = null)
         {
@@ -72,6 +74,7 @@ namespace Parametrus.Agent
                 case "node_describe": return NodeDescribe(args);
                 case "docs_read": return DocsRead(args);
                 case "graph_get": return GraphGet(args);
+                case "graph_image": return GraphImage(args);
                 case "graph_validate": return GraphValidate(args);
                 case "node_output": return NodeOutput(args);
                 case "graph_patch": return GraphPatchTool(args);
@@ -148,11 +151,16 @@ namespace Parametrus.Agent
             int offset = Int(a, "offset", 0), max = Int(a, "max_nodes", 120);
             var sel = wanted != null ? nodes.Where(n => wanted.Contains((string)n["id"], StringComparer.OrdinalIgnoreCase) || wanted.Contains((string)n["label"], StringComparer.OrdinalIgnoreCase)).ToList() : nodes;
             var page = wanted != null ? sel : sel.Skip(offset).Take(max).ToList();
+            var text = doc.ToJsonString();
+            var measured = Measure(file, text, out bool exact);
+            var boxes = LayoutInfo.Boxes(doc, res, measured);
+            var boxById = boxes.GroupBy(b => b.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             var outNodes = new JsonArray();
             foreach (var n in page)
             {
                 var id = (string)n["id"];
                 var o = new JsonObject { ["id"] = id, ["type"] = (string)n["type"], ["label"] = (string)n["label"], ["x"] = n["x"]?.DeepClone(), ["y"] = n["y"]?.DeepClone() };
+                if (id != null && boxById.TryGetValue(id, out var box)) { o["w"] = Math.Round(box.W); o["h"] = Math.Round(box.H); }
                 if (full) { var c = (JsonObject)n.DeepClone(); c.Remove("id"); c.Remove("type"); c.Remove("label"); c.Remove("x"); c.Remove("y"); foreach (var kv in c.ToList()) o[kv.Key] = kv.Value?.DeepClone(); }
                 else
                 {
@@ -203,7 +211,8 @@ namespace Parametrus.Agent
                 ["node_count"] = nodes.Count, ["wire_count"] = (doc["wires"] as JsonArray)?.Count ?? 0,
                 ["nodes_shown"] = outNodes.Count, ["offset"] = wanted != null ? 0 : offset,
                 ["nodes"] = outNodes, ["wires"] = wires,
-                ["groups"] = new JsonArray((doc["groups"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(g => (JsonNode)new JsonObject { ["name"] = (string)g["name"], ["members"] = g["members"]?.DeepClone() }).ToArray()),
+                ["groups"] = new JsonArray((doc["groups"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(g => (JsonNode)new JsonObject { ["name"] = (string)g["name"], ["color"] = (string)g["color"], ["frame"] = LayoutInfo.Frame(g, boxById), ["members"] = g["members"]?.DeepClone() }).ToArray()),
+                ["layout"] = LayoutInfo.Report(doc, res, boxes, exact),
                 ["components"] = new JsonArray((doc["components"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(c => (JsonNode)new JsonObject { ["id"] = (string)c["id"], ["name"] = (string)c["name"] }).ToArray()),
                 ["issues"] = res.Errors + res.Warnings,
             };
@@ -337,7 +346,7 @@ namespace Parametrus.Agent
             var reason = Str(a, "reason");
             var text = ReadText(file);
             var doc = Parse(text, file);
-            var patch = GraphPatch.Apply(doc, ops);
+            var patch = GraphPatch.Apply(doc, ops, d => Measure(file, d.ToJsonString(), out _));
             var fileHash = Sha(text);
             var opsHash = Sha(ops.ToJsonString());
             var result = new JsonObject { ["file"] = file, ["applied"] = false };
@@ -355,6 +364,10 @@ namespace Parametrus.Agent
             var before = GraphValidator.Validate(text, new ValidationOptions());
             result["ok"] = true;
             result["diff"] = GraphDiff.Compare(doc, after);
+            var afterText = after.ToJsonString();
+            var afterRes = GraphValidator.Validate(afterText, new ValidationOptions { CheckScripts = false });
+            var afterSizes = Measure(file, afterText, out bool exactSizes);
+            result["layout"] = LayoutInfo.Report(after, afterRes, LayoutInfo.Boxes(after, afterRes, afterSizes), exactSizes);
             result["validation"] = ValidationJson(res, file);
             result["new_nodes"] = new JsonObject(patch.Added.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode)kv.Value)));
             var scripts = ScriptChanges(doc, after);
@@ -370,6 +383,7 @@ namespace Parametrus.Agent
             {
                 var token = opsHash.Substring(0, 12);
                 _proposals[token] = (fileHash, opsHash);
+                _previews[token] = (file, Json.Compact(after));
                 result["proposal"] = token;
                 result["next"] = _opt.Mode == ApplyMode.Propose
                     ? "Preview only. Show the diff to the user; to write it, call graph_patch again with the same ops, apply=true and proposal=\"" + token + "\"."
@@ -433,6 +447,67 @@ namespace Parametrus.Agent
             }
             return list;
         }
+
+        // ---------------- layout and picture
+
+        /// <summary>Node sizes from the running editor (null: none can measure; then they are estimated).</summary>
+        private Dictionary<string, (double W, double H)> Measure(string file, string text, out bool exact)
+        {
+            exact = false;
+            if (_opt.Live == null || LiveInfo() == null) return null;
+            JsonObject r;
+            try { r = _opt.Live.Layout(text); }
+            catch (Exception ex) when (!(ex is ToolException)) { return null; }
+            if (!(r?["sizes"] is JsonObject s)) return null;
+            exact = true;
+            return s.Where(kv => kv.Value is JsonArray a && a.Count == 2)
+                    .ToDictionary(kv => kv.Key, kv => ((double)kv.Value[0], (double)kv.Value[1]), StringComparer.OrdinalIgnoreCase);
+        }
+
+        private JsonNode GraphImage(JsonObject a)
+        {
+            var proposal = Str(a, "proposal");
+            string file, text;
+            if (proposal != null)
+            {
+                if (!_previews.TryGetValue(proposal, out var p)) throw new ToolException("Unknown proposal; preview the patch with graph_patch again.");
+                (file, text) = p;
+            }
+            else
+            {
+                file = Resolve(a);
+                text = IsLive(file) ? null : File.ReadAllText(file);   // null: the editor draws what it shows, with its solved values
+            }
+            if (_opt.Live == null || LiveInfo() == null)
+                throw new ToolException("A picture needs a running Parametrus editor with live access (Help > Connect AI agent). Without it use graph_get: x, y, w, h and 'layout' describe the arrangement.");
+
+            var req = new JsonObject { ["numbers"] = Bool(a, "numbers", true), ["max_width"] = Int(a, "max_width", 1600) };
+            if (text != null) req["text"] = text;
+            var doc = Parse(text ?? _opt.Live.Get(), file);
+            var wanted = (a["nodes"] as JsonArray)?.Select(x => (string)x).ToList();
+            if (Str(a, "group") is string group)
+            {
+                var g = (doc["groups"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => string.Equals((string)x["name"], group, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new ToolException($"No group '{group}'.");
+                wanted = (g["members"] as JsonArray ?? new JsonArray()).Select(x => (string)x).ToList();
+            }
+            if (wanted != null)
+            {
+                var ids = (doc["nodes"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+                    .Where(n => wanted.Contains((string)n["id"], StringComparer.OrdinalIgnoreCase) || wanted.Contains((string)n["label"], StringComparer.OrdinalIgnoreCase))
+                    .Select(n => (JsonNode)(string)n["id"]).ToArray();
+                if (ids.Length == 0) throw new ToolException("None of these nodes exist.");
+                req["nodes"] = new JsonArray(ids);
+            }
+            var r = _opt.Live.Image(req);
+            var result = new JsonObject { ["file"] = file };
+            if (proposal != null) result["shows"] = "preview of proposal " + proposal + " (not applied)";
+            foreach (var kv in r.ToList()) result[kv.Key == "png" ? ImageKey : kv.Key] = kv.Value?.DeepClone();
+            return result;
+        }
+
+        /// <summary>Result property holding a base64 PNG; the protocol layer sends it as a picture, not as text.</summary>
+        public const string ImageKey = "_image_png";
 
         // ---------------- history
 

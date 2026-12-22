@@ -29,15 +29,16 @@ namespace Parametrus.Agent
     /// <summary>
     /// Applies a list of small operations to a .prmtrs document (JSON). The patch is all-or-nothing: the first failing
     /// operation aborts it and the document stays as it was. Operations (field "op"):
-    /// add_node, remove_node, set_node, set_input, set_state, connect, disconnect, add_group, remove_group.
+    /// add_node, remove_node, set_node, set_input, set_state, connect, disconnect, add_group, set_group, remove_group, arrange.
     /// Nodes are referenced by id, by an alias given in an earlier add_node ("id": "a" - not a GUID), or by a unique label.
     /// </summary>
     public static class GraphPatch
     {
-        public static PatchResult Apply(JsonObject document, JsonArray ops)
+        /// <param name="sizes">Node sizes of a document (id -> width, height), for "arrange"; null = estimated.</param>
+        public static PatchResult Apply(JsonObject document, JsonArray ops, Func<JsonObject, Dictionary<string, (double W, double H)>> sizes = null)
         {
             var res = new PatchResult { Document = (JsonObject)document.DeepClone() };
-            var ctx = new Ctx(res);
+            var ctx = new Ctx(res, sizes);
             for (int i = 0; i < ops.Count; i++)
             {
                 try
@@ -65,7 +66,9 @@ namespace Parametrus.Agent
             private ValidationResult _resolver;
             private JsonObject Root => _res.Document;
 
-            public Ctx(PatchResult res) { _res = res; }
+            private readonly Func<JsonObject, Dictionary<string, (double W, double H)>> _sizes;
+
+            public Ctx(PatchResult res, Func<JsonObject, Dictionary<string, (double W, double H)>> sizes) { _res = res; _sizes = sizes; }
 
             public void Run(JsonObject op)
             {
@@ -80,8 +83,10 @@ namespace Parametrus.Agent
                     case "disconnect": Connect(op, false); break;
                     case "add_group": AddGroup(op); break;
                     case "remove_group": RemoveGroup(op); break;
+                    case "set_group": SetGroup(op); break;
+                    case "arrange": Arrange(op); break;
                     case null: throw new PatchException("missing \"op\"");
-                    default: throw new PatchException($"unknown op '{Str(op, "op")}' (add_node, remove_node, set_node, set_input, set_state, connect, disconnect, add_group, remove_group)");
+                    default: throw new PatchException($"unknown op '{Str(op, "op")}' (add_node, remove_node, set_node, set_input, set_state, connect, disconnect, add_group, set_group, remove_group, arrange)");
                 }
             }
 
@@ -276,6 +281,48 @@ namespace Parametrus.Agent
                 var g = groups?.OfType<JsonObject>().FirstOrDefault(x => Eq((string)x["name"], name) || Eq((string)x["id"], name));
                 if (g == null) throw new PatchException($"no group '{name}'");
                 groups.Remove(g);
+            }
+
+            private void SetGroup(JsonObject op)
+            {
+                var g = Group(Str(op, "name") ?? Str(op, "id") ?? throw new PatchException("set_group needs \"name\""));
+                if (Str(op, "new_name") is string renamed) g["name"] = renamed;
+                if (Str(op, "color") is string color) g["color"] = color;
+                if (op["members"] is JsonArray m)
+                    g["members"] = new JsonArray(m.Select(x => (JsonNode)(string)Node(new JsonObject { ["n"] = x?.DeepClone() }, "n")["id"]).ToArray());
+            }
+
+            private JsonObject Group(string name) =>
+                (Root["groups"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(x => Eq((string)x["name"], name) || Eq((string)x["id"], name))
+                ?? throw new PatchException($"no group '{name}'");
+
+            // ---------------- layout
+
+            /// <summary>Automatic arrangement of the whole graph, of one group or of the listed nodes.</summary>
+            private void Arrange(JsonObject op)
+            {
+                var res = Resolver();
+                var all = Nodes().OfType<JsonObject>().Where(n => n["id"] != null).ToList();
+                var chosen = all;
+                if (Str(op, "group") is string group)
+                {
+                    var members = new HashSet<string>((Group(group)["members"] as JsonArray ?? new JsonArray()).Select(x => (string)x), StringComparer.OrdinalIgnoreCase);
+                    chosen = all.Where(n => members.Contains((string)n["id"])).ToList();
+                }
+                else if (op["nodes"] is JsonArray list)
+                {
+                    var ids = new HashSet<string>(list.Select(x => (string)Node(new JsonObject { ["n"] = x?.DeepClone() }, "n")["id"]), StringComparer.OrdinalIgnoreCase);
+                    chosen = all.Where(n => ids.Contains((string)n["id"])).ToList();
+                }
+                if (chosen.Count == 0) throw new PatchException("arrange: no nodes");
+
+                var boxes = LayoutInfo.Boxes(Root, res, _sizes?.Invoke(Root));
+                var ordered = chosen.Select(n => boxes.First(b => Eq(b.Id, (string)n["id"]))).ToList();
+                var positions = GraphLayout.Arrange(ordered, LayoutInfo.Edges(Root, res, ordered),
+                    op["gap_x"] != null ? Num(op, "gap_x") : 70, op["gap_y"] != null ? Num(op, "gap_y") : 24);
+                foreach (var n in chosen)
+                    if (positions.TryGetValue((string)n["id"], out var p)) { n["x"] = p.X; n["y"] = p.Y; }
+                _resolver = null;
             }
 
             // ---------------- lookup

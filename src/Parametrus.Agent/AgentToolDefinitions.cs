@@ -37,8 +37,11 @@ namespace Parametrus.Agent
                     P(("id", "string", "Node id, e.g. std.math.add")), req: "id"),
                 T("editor_info", "Is a Parametrus editor running with live access? Returns the open project (file, unsaved changes). Without \"file\" the other tools work on that open project: you see what the user sees, and changes appear in the editor (Undo works there).",
                     P()),
-                T("graph_get", "Read a graph: nodes (id, type, label, position, set input values, state, port lists), wires as 'fromId[index:Name] -> toId[index:Name]', groups. Large graphs come in pages; pass nodes=[...] to look at specific nodes and their wires.",
+                T("graph_get", "Read a graph: nodes (id, type, label, position, set input values, state, port lists), wires as 'fromId[index:Name] -> toId[index:Name]', groups. Layout: every node has x, y, w, h (size on the canvas), groups have their frame, and 'layout' lists overlaps and wires running backwards. Large graphs come in pages; pass nodes=[...] to look at specific nodes and their wires.",
                     P(("file", "string", File), ("detail", "string", "'summary' (default) or 'full' (raw node JSON)."), ("nodes", "array", "Node ids or labels to show."), ("offset", "integer", "Paging."), ("max_nodes", "integer", "Default 120."))),
+                T("graph_image", "Picture of the graph as the editor draws it (needs a running Parametrus editor with live access; also works for files and patch previews then). Look at it before and after tidying a graph. Nodes carry number tags, the result maps number -> node. Big graphs are small in one picture: pass group or nodes to zoom in.",
+                    P(("file", "string", File), ("group", "string", "Only this group."), ("nodes", "array", "Only these nodes (ids or labels)."), ("proposal", "string", "Token from a graph_patch preview: draw the graph as it would be after that patch."),
+                      ("numbers", "boolean", "Number tags on the nodes, default true."), ("max_width", "integer", "Pixels, default 1600 (400-2400)."))),
                 T("graph_validate", "Check a graph like parametrus-cli validate: unknown node ids/ports, wrong types, cycles, missing inputs, script compile errors. Run after every change. With solve=true it also solves the graph (without CAD program) and reports node errors/warnings.",
                     P(("file", "string", File), ("solve", "boolean", "Also solve (host nodes are switched off)."), ("host", "string", "tekla | freecad | blender"), ("check_scripts", "boolean", "Compile C#/Python nodes. Default true."))),
                 T("node_output", "Solve the graph (without CAD program) and return what nodes compute: item counts, data tree paths and first values per output port. Use it to verify numbers, not only structure.",
@@ -67,7 +70,9 @@ namespace Parametrus.Agent
             "set_input {node, input, value?, modifier?, expression?, label?, wires?} (value null removes the stored value); " +
             "set_state {node, key, value}; " +
             "connect / disconnect {from, output, to, input} (port name or index); " +
-            "add_group {name, members: [nodes], color?}; remove_group {name}. " +
+            "add_group {name, members: [nodes], color?}; set_group {name, new_name?, color?, members?}; remove_group {name}; " +
+            "arrange {group? | nodes?, gap_x?, gap_y?} (automatic layout without overlaps: columns along the wires, groups kept together; default the whole graph). " +
+            "To tidy a graph: add_group by function, give nodes meaningful labels, then arrange as the last op, and check with graph_image. " +
             "'node' / 'from' / 'to' = node id, an alias from an earlier add_node, or a unique label. " +
             "Values: 5, \"text\", true, [1,2,3] (one list), [[1,2],[3]] (branches), \"pt:0;0;0\" (typed: pt vec iv line pln num int bool), " +
             "{\"t\":\"pt\",\"v\":\"0;0;0\"}. Without a type prefix numbers are num, texts are str. Positions: x grows to the right (~280 per column), y downwards.";

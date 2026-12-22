@@ -30,6 +30,10 @@ namespace Parametrus.Agent
         string Get();
         /// <summary>Replaces the open graph. Returns the editor's note; throws <see cref="ToolException"/> when the editor refuses.</summary>
         string Set(string text, string reason, string expectHash);
+        /// <summary>Node sizes of the open graph or of <paramref name="text"/> ("sizes": id -> [w, h]). Null when no editor can measure.</summary>
+        JsonObject Layout(string text);
+        /// <summary>Picture of the open graph or of request["text"]. Throws <see cref="ToolException"/> when no editor can draw it.</summary>
+        JsonObject Image(JsonObject request);
     }
 
     /// <summary>Finds the newest running editor (named pipe, see <see cref="LiveEditorServer"/>) on every call, so the editor may start or stop at any time.</summary>
@@ -61,6 +65,23 @@ namespace Parametrus.Agent
             var r = Call(new JsonObject { ["op"] = "get" }, true);
             if (r["ok"]?.GetValue<bool>() != true) throw new ToolException((string)r["error"] ?? "The editor refused.");
             return (string)r["text"];
+        }
+
+        public JsonObject Layout(string text)
+        {
+            var r = Call(new JsonObject { ["op"] = "layout", ["text"] = text }, false);
+            return r != null && r["ok"]?.GetValue<bool>() == true ? r : null;   // null: no editor, or an older one
+        }
+
+        public JsonObject Image(JsonObject request)
+        {
+            var req = (JsonObject)request.DeepClone();
+            req["op"] = "image";
+            var r = Call(req, true);
+            if (r["ok"]?.GetValue<bool>() != true)
+                throw new ToolException((string)r["error"] == "Unknown operation." ? "The running Parametrus editor is too old to draw pictures; update it." : (string)r["error"] ?? "The editor refused.");
+            r.Remove("ok");
+            return r;
         }
 
         public string Set(string text, string reason, string expectHash)
