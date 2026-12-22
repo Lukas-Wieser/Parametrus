@@ -622,6 +622,26 @@
       "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created"}]
     },
     {
+      "id": "blender.view.diagrams",
+      "name": "Show Diagrams",
+      "category": "Blender",
+      "subcategory": "Display",
+      "description": "Shows filled diagrams along lines in Blender, e.g. internal forces (N, V, T, M) along analysis members, with value labels; switch them on and off with Run.",
+      "keywords": "display diagram moment shear normal force values labels overlay",
+      "host": "blender",
+      "inputs": [
+        {"index": 0, "name": "Base", "type": "polyline", "access": "list", "required": true, "description": "Base lines (mm), e.g. parts of member axes"},
+        {"index": 1, "name": "Curves", "type": "polyline", "access": "list", "required": true, "description": "Diagram curve per base line, with the same number of points"},
+        {"index": 2, "name": "Colours", "type": "text", "tag": "str", "access": "list", "optional": true, "description": "One colour per base line: #RRGGBB (missing = grey)"},
+        {"index": 3, "name": "Label Points", "type": "point", "tag": "pt", "access": "list", "optional": true, "description": "Positions of the value labels (mm)"},
+        {"index": 4, "name": "Labels", "type": "text", "tag": "str", "access": "list", "optional": true, "description": "Label texts, one per label point"},
+        {"index": 5, "name": "Text Size", "type": "number", "tag": "num", "access": "item", "default": {"t": "num", "v": "150"}, "description": "Height of the label text (mm)"},
+        {"index": 6, "name": "Name", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "Diagrams"}, "description": "Name of this set; showing again replaces it"},
+        {"index": 7, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Show when true, remove when false"}
+      ],
+      "outputs": [{"index": 0, "name": "Objects", "type": "integer", "tag": "int", "access": "item", "description": "Number of objects created (without labels)"}]
+    },
+    {
       "id": "blender.view.lines",
       "name": "Show Lines",
       "category": "Blender",

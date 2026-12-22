@@ -113,4 +113,7 @@ namespace Parametrus.Blender
 
     [Node("blender.view.supports", "Show Supports", "Blender", "Display", Description = "Shows support symbols in Blender (Fixed = box, Pinned = cone, Roller = sphere); switch them on and off with Run.", Keywords = "display supports bearings lager overlay symbols")]
     public sealed class BlSupportsNode : BridgeSupportsNode<BlObject, BlenderBinding> { }
+
+    [Node("blender.view.diagrams", "Show Diagrams", "Blender", "Display", Description = "Shows filled diagrams along lines in Blender, e.g. internal forces (N, V, T, M) along analysis members, with value labels; switch them on and off with Run.", Keywords = "display diagram moment shear normal force values labels overlay")]
+    public sealed class BlDiagramsNode : BridgeDiagramsNode<BlObject, BlenderBinding> { }
 }

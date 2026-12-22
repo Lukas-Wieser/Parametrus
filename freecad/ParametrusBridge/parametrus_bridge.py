@@ -30,7 +30,7 @@ import parametrus_profiles as profiles
 import parametrus_ifc
 import parametrus_aet
 
-VERSION = "0.8.16"
+VERSION = "0.8.17"
 DEFAULT_PORT = 47800
 _server = None
 

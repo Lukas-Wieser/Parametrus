@@ -32,7 +32,7 @@ from mathutils import Matrix, Vector
 from . import profiles
 from . import ifc as parametrus_ifc
 
-VERSION = "0.8.16"
+VERSION = "0.8.17"
 DEFAULT_PORT = 47801
 COLLECTION = "Parametrus"
 _server = None
@@ -983,6 +983,63 @@ def show_supports(a):
     return {"objects": n}
 
 
+def show_diagrams(a):
+    """Filled diagrams between a base line and a curve (e.g. internal forces along members) with value labels.
+    args: name, owner, items: [{base [[x, y, z] mm, ...], curve [...] (same number of points), color}], labels: [{point [x, y, z] mm, text}],
+    text_size (mm), width (outline diameter, mm). Result: {"objects": n, "labels": m}."""
+    name = a.get("name") or "Diagrams"
+    owner = a.get("owner") or name
+    coll = _results_collection()
+    _replace_owned(coll, owner)
+    width = float(a.get("width") or 15.0) * S
+    groups = {}
+    for it in a.get("items") or []:
+        groups.setdefault(_rgba(it.get("color") or "#808080"), []).append(it)
+    n = 0
+    for rgba, items in groups.items():
+        hexname = "%02X%02X%02X" % tuple(int(round(v * 255)) for v in rgba[:3])
+        bm = bmesh.new()
+        cu = bpy.data.curves.new("%s outline %s" % (name, hexname), "CURVE")
+        cu.dimensions = "3D"
+        cu.bevel_depth = width / 2
+        cu.bevel_resolution = 1
+        for it in items:
+            base = [V(p) for p in it["base"]]
+            curve = [V(p) for p in it["curve"]]
+            if len(base) != len(curve) or len(base) < 2:
+                continue
+            for i in range(len(base) - 1):
+                ring = []
+                for p in (base[i], base[i + 1], curve[i + 1], curve[i]):
+                    if all((p - q).length > 1e-7 for q in ring):      # ordinates of zero length give triangles
+                        ring.append(p)
+                if len(ring) >= 3:
+                    bm.faces.new([bm.verts.new(p) for p in ring])
+            path = [base[0]] + curve + [base[-1]]
+            sp = cu.splines.new("POLY")
+            sp.points.add(len(path) - 1)
+            for k, v in enumerate(path):
+                sp.points[k].co = (v.x, v.y, v.z, 1.0)
+        me = bpy.data.meshes.new("%s %s" % (name, hexname))
+        bm.to_mesh(me)
+        bm.free()
+        _colored_object("%s %s" % (name, hexname), me, owner, rgba, coll)
+        _colored_object("%s outline %s" % (name, hexname), cu, owner, rgba, coll)
+        n += 2
+    size = float(a.get("text_size") or 150.0) * S
+    labels = a.get("labels") or []
+    for k, lab in enumerate(labels):
+        fc = bpy.data.curves.new("%s label %d" % (name, k), "FONT")
+        fc.body = str(lab.get("text", ""))
+        fc.size = size
+        fc.align_x = "CENTER"
+        o = _colored_object("%s label %d" % (name, k), fc, owner, _rgba("#101010"), coll)
+        o.location = V(lab["point"])
+        o.rotation_euler = (math.pi / 2, 0.0, 0.0)     # upright, readable from the front (-Y)
+        o.show_in_front = True
+    return {"objects": n, "labels": len(labels)}
+
+
 def clear_lines(a):
     owner = a.get("owner") or a.get("name") or "Lines"
     coll = bpy.data.collections.get(RESULTS_COLLECTION)
@@ -1021,6 +1078,7 @@ COMMANDS = {
     "members.show": show_members,
     "arrows.show": show_arrows,
     "supports.show": show_supports,
+    "diagrams.show": show_diagrams,
 }
 
 
