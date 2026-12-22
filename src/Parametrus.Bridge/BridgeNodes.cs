@@ -1022,4 +1022,64 @@ namespace Parametrus.Bridge
             try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
         }
     }
+
+    /// <summary>Filled diagrams between base lines and curves (e.g. internal forces) with value labels; switchable with Run.</summary>
+    public abstract class BridgeDiagramsNode<TObj, TB> : BridgeNode<TObj, TB> where TObj : class where TB : IBridgeBinding<TObj>, new()
+    {
+        protected override void DefinePorts()
+        {
+            AddInput<Polyline3>("Base", "B", "Base lines (mm), e.g. parts of member axes", Access.List);
+            AddInput<Polyline3>("Curves", "D", "Diagram curve per base line, with the same number of points", Access.List);
+            AddInput<string>("Colours", "C", "One colour per base line: #RRGGBB (missing = grey)", Access.List, null, optional: true);
+            AddInput<Point3>("Label Points", "LP", "Positions of the value labels (mm)", Access.List, null, optional: true);
+            AddInput<string>("Labels", "L", "Label texts, one per label point", Access.List, null, optional: true);
+            AddInput<double>("Text Size", "TS", "Height of the label text (mm)", Access.Item, 150.0);
+            AddInput<string>("Name", "N", "Name of this set; showing again replaces it", Access.Item, "Diagrams");
+            AddInput<bool>("Run", "Run", "Show when true, remove when false", Access.Item, true);
+            AddOutput<int>("Objects", "O", "Number of objects created (without labels)");
+        }
+
+        protected override void Solve(SolveAccess da)
+        {
+            var bases = da.GetList<Polyline3>(0);
+            var curves = da.GetList<Polyline3>(1);
+            if (curves.Count != bases.Count) { da.Error($"{bases.Count} base lines but {curves.Count} curves."); return; }
+            var labelPts = da.GetList<Point3>(3);
+            var labels = da.GetList<string>(4);
+            if (labelPts.Count != labels.Count) { da.Error($"{labelPts.Count} label points but {labels.Count} labels."); return; }
+            if (!Require(da)) return;
+            var name = da.Get<string>(6);
+            var owner = Id.ToString();
+            try
+            {
+                // nothing to draw (e.g. a force that is zero everywhere) clears the earlier picture
+                if (!da.GetOrDefault(7, true) || bases.Count == 0) { Call("lines.clear", new JsonObject { ["owner"] = owner, ["name"] = name }); da.Set(0, 0); return; }
+                var cols = da.GetList<string>(2);
+                JsonArray Pts(Polyline3 l) => new JsonArray(l.Points.Select(p => (JsonNode)new JsonArray(p.X, p.Y, p.Z)).ToArray());
+                var items = new JsonArray();
+                for (int i = 0; i < bases.Count; i++)
+                {
+                    var it = new JsonObject { ["base"] = Pts(bases[i]), ["curve"] = Pts(curves[i]) };
+                    if (i < cols.Count) it["color"] = cols[i];
+                    items.Add(it);
+                }
+                var labs = new JsonArray();
+                for (int i = 0; i < labelPts.Count; i++)
+                    labs.Add(new JsonObject { ["point"] = new JsonArray(labelPts[i].X, labelPts[i].Y, labelPts[i].Z), ["text"] = labels[i] });
+                var r = Call("diagrams.show", new JsonObject { ["owner"] = owner, ["name"] = name, ["items"] = items, ["labels"] = labs, ["text_size"] = da.Get<double>(5) });
+                da.Set(0, (int)(r?["objects"]?.GetValue<double>() ?? 0));
+            }
+            catch (BridgeException ex) { da.Error(Connection.AppName + ": " + ex.Message); }
+        }
+
+        public override void OnRemoved(NodeGraph graph)
+        {
+            try { if (Connection.IsConnected) Call("lines.clear", new JsonObject { ["owner"] = Id.ToString() }); } catch { }
+        }
+
+        protected override void AfterSolve()
+        {
+            try { if (Connection.IsConnected) Connection.Recompute(); } catch { }
+        }
+    }
 }

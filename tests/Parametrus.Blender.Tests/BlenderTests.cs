@@ -175,6 +175,38 @@ namespace Parametrus.Blender.Tests
         }
 
         [Fact]
+        public void ShowDiagrams_FillsBetweenBaseAndCurve_WithLabels_AndIsSwitchable()
+        {
+            if (!Available()) return;
+            var g = new NodeGraph();
+            var n = g.Add(new BlDiagramsNode());
+            // a triangle-like diagram: zero at the ends (degenerate quads become triangles), 500 mm down in the middle
+            var axis = new Polyline3(new[] { new Point3(0, 0, 3000), new Point3(2000, 0, 3000), new Point3(4000, 0, 3000) });
+            var curve = new Polyline3(new[] { new Point3(0, 0, 3000), new Point3(2000, 0, 2500), new Point3(4000, 0, 3000) });
+            Set(n, "Base", new[] { axis });
+            Set(n, "Curves", new[] { curve });
+            Set(n, "Colours", new[] { "#C03030" });
+            Set(n, "Label Points", new[] { new Point3(2000, 0, 2400) });
+            Set(n, "Labels", new[] { "-12.5 kNm" });
+            g.Solve();
+            Assert.Equal(2, (int)n.Outputs[0].Data.FirstItem);      // filled area and outline
+            Assert.Equal(3, ResultObjects());                       // plus the label
+            var info = ((JsonArray)Call("python", new JsonObject { ["code"] =
+                "c = bpy.data.collections['Parametrus Results']\n" +
+                "m = [o for o in c.objects if o.type == 'MESH'][0]\n" +
+                "zs = [v.co.z for v in m.data.vertices]\n" +
+                "t = [o for o in c.objects if o.type == 'FONT'][0]\n" +
+                "result = [len(m.data.polygons), min(zs)/SCALE, max(zs)/SCALE, t.data.body]" }));
+            Assert.Equal(2, info[0].GetValue<double>());
+            Assert.Equal(2500, info[1].GetValue<double>(), 0);
+            Assert.Equal(3000, info[2].GetValue<double>(), 0);
+            Assert.Equal("-12.5 kNm", info[3].GetValue<string>());
+            Set(n, "Run", false); n.Expire();
+            g.Solve();
+            Assert.Equal(0, ResultObjects());
+        }
+
+        [Fact]
         public void ShowMembers_SweepsTheRealProfileAlongTheCentreLine()
         {
             if (!Available()) return;
