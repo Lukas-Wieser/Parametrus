@@ -108,8 +108,9 @@ For tidying a graph the agent needs to know how big things are and how they look
 - `graph_get` gives `x`, `y`, `w`, `h` of every node, the frame of every group and a `layout` report: node overlaps, wires
   running backwards, overlapping groups. With a running editor the sizes are the real ones (also for files that are not open),
   without one they are estimated.
-- The `graph_patch` operation `arrange` (`{group? | nodes?, gap_x?, gap_y?}`) places the nodes in columns along the wires, keeps
-  every group together and removes overlaps. It is normally the last operation after `add_group` and labels; preview, diff, Undo
+- The `graph_patch` operation `arrange` (`{group? | nodes?, gap_x?, gap_y?, aspect?}`) places the nodes in columns along the wires, keeps
+  every group together and removes overlaps. Tall columns are spread over several ones so the drawing has about the shape of a
+  screen (`aspect` = width / height, default 1.7). It is normally the last operation after `add_group` and labels; preview, diff, Undo
   and version history work as for every patch.
 - `graph_image` (needs a running editor with live access) returns a PNG of the graph as the editor draws it, with number tags
   that the legend maps to the nodes; `group` / `nodes` zoom in, `proposal` shows a patch before it is applied. The user's view

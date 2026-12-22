@@ -319,7 +319,8 @@ namespace Parametrus.Agent
                 var boxes = LayoutInfo.Boxes(Root, res, _sizes?.Invoke(Root));
                 var ordered = chosen.Select(n => boxes.First(b => Eq(b.Id, (string)n["id"]))).ToList();
                 var positions = GraphLayout.Arrange(ordered, LayoutInfo.Edges(Root, res, ordered),
-                    op["gap_x"] != null ? Num(op, "gap_x") : 70, op["gap_y"] != null ? Num(op, "gap_y") : 24);
+                    op["gap_x"] != null ? Num(op, "gap_x") : 70, op["gap_y"] != null ? Num(op, "gap_y") : 24,
+                    op["aspect"] != null ? Math.Max(0.3, Math.Min(6, Num(op, "aspect"))) : 1.7);
                 foreach (var n in chosen)
                     if (positions.TryGetValue((string)n["id"], out var p)) { n["x"] = p.X; n["y"] = p.Y; }
                 _resolver = null;

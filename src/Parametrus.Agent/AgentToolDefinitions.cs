@@ -71,7 +71,7 @@ namespace Parametrus.Agent
             "set_state {node, key, value}; " +
             "connect / disconnect {from, output, to, input} (port name or index); " +
             "add_group {name, members: [nodes], color?}; set_group {name, new_name?, color?, members?}; remove_group {name}; " +
-            "arrange {group? | nodes?, gap_x?, gap_y?} (automatic layout without overlaps: columns along the wires, groups kept together; default the whole graph). " +
+            "arrange {group? | nodes?, gap_x?, gap_y?, aspect?} (automatic layout without overlaps: columns along the wires, groups kept together; default the whole graph; aspect = wanted width/height, default 1.7, higher = wider and flatter). " +
             "To tidy a graph: add_group by function, give nodes meaningful labels, then arrange as the last op, and check with graph_image. " +
             "'node' / 'from' / 'to' = node id, an alias from an earlier add_node, or a unique label. " +
             "Values: 5, \"text\", true, [1,2,3] (one list), [[1,2],[3]] (branches), \"pt:0;0;0\" (typed: pt vec iv line pln num int bool), " +

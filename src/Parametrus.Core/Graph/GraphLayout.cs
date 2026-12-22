@@ -42,9 +42,10 @@ namespace Parametrus.Core.Graph
         /// <summary>
         /// New positions (top left) for all boxes. <paramref name="edges"/> are (source, target) indexes into <paramref name="boxes"/>
         /// with the port indexes, which decide the order of nodes that feed the same node. Nodes without such an order keep their
-        /// top-to-bottom order. The top left corner of the arrangement stays where it was.
+        /// top-to-bottom order. Columns that would make the drawing much taller than <paramref name="aspect"/> (width / height) are
+        /// spread over several columns. The top left corner of the arrangement stays where it was.
         /// </summary>
-        public static Dictionary<string, (double X, double Y)> Arrange(IReadOnlyList<LayoutBox> boxes, IEnumerable<LayoutEdge> edges, double gapX = 70, double gapY = 24)
+        public static Dictionary<string, (double X, double Y)> Arrange(IReadOnlyList<LayoutBox> boxes, IEnumerable<LayoutEdge> edges, double gapX = 70, double gapY = 24, double aspect = 1.7)
         {
             var result = new Dictionary<string, (double X, double Y)>(StringComparer.OrdinalIgnoreCase);
             if (boxes.Count == 0) return result;
@@ -74,7 +75,7 @@ namespace Parametrus.Core.Graph
                 var members = blocks[b];
                 var local = members.Select((m, k) => (m, k)).ToDictionary(t => t.m, t => t.k);
                 var sub = wires.Where(e => blockOf[e.From] == b && blockOf[e.To] == b).Select(e => e.Between(local[e.From], local[e.To])).ToList();
-                var pos = Components(members.Select(m => (boxes[m].W, boxes[m].H)).ToList(), members.Select(m => boxes[m].Y).ToList(), sub, gapX, gapY);
+                var pos = Components(members.Select(m => (boxes[m].W, boxes[m].H)).ToList(), members.Select(m => boxes[m].Y).ToList(), sub, gapX, gapY, aspect);
                 bool grouped = boxes[members[0]].Group != null;
                 double padX = grouped ? GroupPad : 0, padTop = grouped ? GroupPad + GroupTitle : 0, padBottom = grouped ? GroupPad : 0;
                 double w = 0, h = 0;
@@ -88,7 +89,7 @@ namespace Parametrus.Core.Graph
             }
 
             var outer = wires.Where(e => blockOf[e.From] != blockOf[e.To]).Select(e => e.Between(blockOf[e.From], blockOf[e.To])).ToList();
-            var at = Components(size.ToList(), blocks.Select(m => m.Min(i => boxes[i].Y)).ToList(), outer, gapX + 10, gapY + 16);
+            var at = Components(size.ToList(), blocks.Select(m => m.Min(i => boxes[i].Y)).ToList(), outer, gapX + 10, gapY + 16, aspect);
 
             double x0 = Math.Round(boxes.Min(b => b.X)), y0 = Math.Round(boxes.Min(b => b.Y));
             bool anyGroup = byGroup.Count > 0;
@@ -102,7 +103,7 @@ namespace Parametrus.Core.Graph
         }
 
         /// <summary>Lays out every connected part on its own, the parts below each other; single unwired boxes end up in one row at the bottom.</summary>
-        private static (double X, double Y)[] Components(IReadOnlyList<(double W, double H)> size, IReadOnlyList<double> oldY, IReadOnlyList<LayoutEdge> edges, double gapX, double gapY)
+        private static (double X, double Y)[] Components(IReadOnlyList<(double W, double H)> size, IReadOnlyList<double> oldY, IReadOnlyList<LayoutEdge> edges, double gapX, double gapY, double aspect)
         {
             int n = size.Count;
             var parent = Enumerable.Range(0, n).ToArray();
@@ -126,7 +127,7 @@ namespace Parametrus.Core.Graph
                 }
                 var index = c.Select((m, k) => (m, k)).ToDictionary(t => t.m, t => t.k);
                 var pos = Layered(c.Select(m => size[m]).ToList(), c.Select(m => oldY[m]).ToList(),
-                    edges.Where(e => index.ContainsKey(e.From)).Select(e => e.Between(index[e.From], index[e.To])).ToList(), gapX, gapY);
+                    edges.Where(e => index.ContainsKey(e.From)).Select(e => e.Between(index[e.From], index[e.To])).ToList(), gapX, gapY, aspect);
                 double bottom = 0;
                 for (int k = 0; k < c.Count; k++)
                 {
@@ -139,7 +140,31 @@ namespace Parametrus.Core.Graph
             return res;
         }
 
-        private static (double X, double Y)[] Layered(IReadOnlyList<(double W, double H)> size, IReadOnlyList<double> oldY, IReadOnlyList<LayoutEdge> edges, double gapX, double gapY)
+        /// <summary>
+        /// Columns along the wires. Tries several limits for the height of a column and keeps the layout that fits best into a
+        /// view of the wanted shape (the one that stays largest when the whole drawing is shown).
+        /// </summary>
+        private static (double X, double Y)[] Layered(IReadOnlyList<(double W, double H)> size, IReadOnlyList<double> oldY, IReadOnlyList<LayoutEdge> edges,
+            double gapX, double gapY, double aspect)
+        {
+            double Score((double X, double Y)[] p) => Math.Max(
+                Enumerable.Range(0, p.Length).Max(i => p[i].X + size[i].W) / aspect,
+                Enumerable.Range(0, p.Length).Max(i => p[i].Y + size[i].H));
+
+            var best = Columns(size, oldY, edges, gapX, gapY, double.PositiveInfinity);
+            double score = Score(best);
+            double tallest = size.Max(s => s.H), all = size.Sum(s => s.H + gapY);
+            for (double limit = Math.Max(tallest, 300); limit < all; limit *= 1.15)
+            {
+                var p = Columns(size, oldY, edges, gapX, gapY, limit);
+                double s = Score(p);
+                if (s < score * 0.97) { best = p; score = s; }     // splitting columns has to be worth it
+            }
+            return best;
+        }
+
+        private static (double X, double Y)[] Columns(IReadOnlyList<(double W, double H)> size, IReadOnlyList<double> oldY, IReadOnlyList<LayoutEdge> edges,
+            double gapX, double gapY, double maxColumn)
         {
             int n = size.Count;
             var succ = Enumerable.Range(0, n).Select(_ => new List<int>()).ToArray();
@@ -169,6 +194,7 @@ namespace Parametrus.Core.Graph
             var rank = new int[n];
             foreach (var i in order) foreach (var s in succ[i]) rank[s] = Math.Max(rank[s], rank[i] + 1);
             foreach (var i in Enumerable.Reverse(order)) if (succ[i].Count > 0) rank[i] = Math.Max(rank[i], succ[i].Min(s => rank[s]) - 1);
+            if (!double.IsPositiveInfinity(maxColumn)) rank = Limited(size, succ, pred, edges, rank, gapY, maxColumn);
 
             var layers = Enumerable.Range(0, rank.Max() + 1).Select(r => order.Where(i => rank[i] == r).OrderBy(i => oldY[i]).ThenBy(i => i).ToList()).ToArray();
             // position of the connected port inside the neighbour (0..1), so that nodes feeding one node follow its port order
@@ -225,6 +251,39 @@ namespace Parametrus.Core.Graph
             }
             double top = y.Min();
             return Enumerable.Range(0, n).Select(i => (x[rank[i]], y[i] - top)).ToArray();
+        }
+
+        /// <summary>
+        /// Columns of limited height, filled from the right: a node goes left of everything it feeds, into the first column from
+        /// there that still has room. Nodes that feed the same node are taken one after the other (in port order).
+        /// </summary>
+        private static int[] Limited(IReadOnlyList<(double W, double H)> size, List<int>[] succ, List<int>[] pred, IReadOnlyList<LayoutEdge> edges,
+            int[] natural, double gapY, double maxColumn)
+        {
+            int n = size.Count, last = natural.Max();
+            var port = edges.GroupBy(e => (e.From, e.To)).ToDictionary(g => g.Key, g => g.Min(e => e.ToPort));
+            var depth = new int[n];                              // columns counted from the right
+            var height = new Dictionary<int, double>();
+            var open = succ.Select(s => s.Count).ToArray();
+            var placed = new int[n];                             // when a node was placed
+            var ready = Enumerable.Range(0, n).Where(i => open[i] == 0).ToList();
+            int count = 0;
+            while (ready.Count > 0)
+            {
+                int Consumer(int i) => succ[i].Count == 0 ? -1 : succ[i].Min(s => placed[s]);
+                int i0 = ready.OrderByDescending(i => natural[i]).ThenBy(Consumer)
+                    .ThenBy(i => succ[i].Count == 0 ? 0 : port[(i, succ[i].OrderBy(s => placed[s]).First())]).ThenBy(i => i).First();
+                ready.Remove(i0);
+                int d = succ[i0].Count == 0 ? last - natural[i0] : succ[i0].Max(s => depth[s]) + 1;
+                while (height.TryGetValue(d, out var h) && h + size[i0].H > maxColumn) d++;
+                depth[i0] = d;
+                height[d] = (height.TryGetValue(d, out var used) ? used : 0) + size[i0].H + gapY;
+                placed[i0] = count++;
+                foreach (var p in pred[i0]) if (--open[p] == 0) ready.Add(p);
+            }
+            // left to right again, without empty columns
+            var columns = depth.Distinct().OrderByDescending(d => d).ToList();
+            return depth.Select(d => columns.IndexOf(d)).ToArray();
         }
 
         /// <summary>Frame of a group around its members (null when it has none).</summary>
