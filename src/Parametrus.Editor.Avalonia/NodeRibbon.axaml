@@ -9,7 +9,7 @@
 <!--
   Node ribbon: one tab per category, groups per subcategory, one button per node; search box on the right.
   Click on a node = add it in the middle of the canvas, drag = drop it on the canvas (handled in NodeRibbon.axaml.cs).
-  Sizes follow View > UI sizes through the Parametrus.Ribbon… resources (Themes/ParametrusTheme.axaml).
+  Sizes follow View > Appearance > UI sizes through the Parametrus.Ribbon… resources (Themes/ParametrusTheme.axaml).
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

@@ -71,7 +71,7 @@ namespace Parametrus.Blender
         public static readonly BridgeConnection Connection = new BridgeConnection("Blender",
             () => new BridgeClient(Parametrus.Core.Compat.LegacyNames.Env("PARAMETRUS_BLENDER_HOST") ?? "127.0.0.1",
                                    BridgeClient.PortFromEnvironment("PARAMETRUS_BLENDER_PORT", DefaultPort), "Blender"),
-            "Start Blender (Solution > Blender: start Blender with bridge); Parametrus installs the Parametrus Bridge addon at its start.");
+            "Start Blender (Solution > Blender > Start Blender with bridge); Parametrus installs the Parametrus Bridge addon at its start.");
     }
 
     /// <summary>Blender side of the shared bridge nodes.</summary>

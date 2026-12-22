@@ -95,7 +95,7 @@ namespace Parametrus.FreeCAD
         public static readonly BridgeConnection Connection = new BridgeConnection("FreeCAD",
             () => new BridgeClient(Parametrus.Core.Compat.LegacyNames.Env("PARAMETRUS_FREECAD_HOST") ?? "127.0.0.1",
                                    BridgeClient.PortFromEnvironment("PARAMETRUS_FREECAD_PORT", DefaultPort), "FreeCAD"),
-            "Start FreeCAD (Solution > FreeCAD: start FreeCAD); Parametrus installs the ParametrusBridge addon at its start.");
+            "Start FreeCAD (Solution > FreeCAD > Start FreeCAD); Parametrus installs the ParametrusBridge addon at its start.");
 
         public static BridgeClient Client { get => Connection.Client; set => Connection.Client = value; }
         public static JsonNode LastPing => Connection.LastPing;
