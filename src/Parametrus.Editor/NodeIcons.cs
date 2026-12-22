@@ -305,7 +305,7 @@ namespace Parametrus.Editor
         public static FrameworkElement Create(NodeInfo info, Brush brush, double size = 16)
         {
             string def = null;
-            if (info != null) Map.TryGetValue(info.Id, out def);
+            if (info != null && !Map.TryGetValue(info.Id, out def)) def = NodeRegistry.IconOf(info.Id);
             if (def == null && info != null && Parametrus.Core.Nodes.ComponentLibrary.Find(info.Id) != null)
             {
                 var sym = Parametrus.Core.Nodes.ComponentLibrary.Find(info.Id)?.Symbol;
@@ -332,7 +332,7 @@ namespace Parametrus.Editor
             }
         }
 
-        public static bool Has(string id) => id != null && Map.ContainsKey(id);
+        public static bool Has(string id) => id != null && (Map.ContainsKey(id) || NodeRegistry.IconOf(id) != null);
 
         /// <summary>All icon definitions parse (used by a self check at startup in debug builds).</summary>
         public static IEnumerable<string> InvalidIcons()
