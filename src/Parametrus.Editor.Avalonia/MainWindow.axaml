@@ -60,39 +60,50 @@
           <MenuItem Header="Distribute horizontally (equal gaps)" Tag="DistributeH" InputGesture="Alt+Shift+H" Click="OnAlign" />
         </MenuItem>
         <MenuItem Header="_Group selection…" InputGesture="Ctrl+G" Click="OnGroup" />
-        <MenuItem Header="Create _custom node from selection…" InputGesture="Ctrl+Shift+G" Click="OnCreateCustomNode" />
-        <MenuItem Header="_Edit custom node…" Click="OnEditCustomNode" />
-        <MenuItem Header="Unpack custom node" Click="OnUnpackCustomNode" />
-        <MenuItem Header="Export custom node…" Click="OnExportCustomNode" />
+        <MenuItem Header="Custom _node">
+          <MenuItem Header="Create _custom node from selection…" InputGesture="Ctrl+Shift+G" Click="OnCreateCustomNode" />
+          <MenuItem Header="_Edit custom node…" Click="OnEditCustomNode" />
+          <MenuItem Header="Unpack custom node" Click="OnUnpackCustomNode" />
+          <MenuItem Header="Export custom node…" Click="OnExportCustomNode" />
+        </MenuItem>
         <MenuItem Header="Edit script…" Click="OnEditScript" />
       </MenuItem>
 
       <MenuItem Header="_View" SubmenuOpened="OnViewOpened">
         <MenuItem Header="_Zoom to fit" InputGesture="F" Click="OnZoomToFit" />
-        <MenuItem x:Name="SidePanelsItem" Header="_3D preview and inspector" ToggleType="CheckBox" IsChecked="True" Click="OnToggleSide" />
-        <MenuItem x:Name="PreviewPaneItem" Header="3D _preview panel" ToggleType="CheckBox" IsChecked="True" Click="OnTogglePreviewPane" />
-        <MenuItem x:Name="InfoPaneItem" Header="_Info panel" ToggleType="CheckBox" IsChecked="True" Click="OnToggleInfoPane" />
-        <MenuItem Header="3D preview in own _window" Click="OnFloatPreview" />
-        <MenuItem Header="_Info panel in own window" Click="OnFloatInfo" />
-        <MenuItem Header="_Reset panel layout" Click="OnResetLayout" />
-        <MenuItem x:Name="RibbonItem" Header="Node _ribbon" ToggleType="CheckBox" IsChecked="True" Click="OnToggleRibbon" />
         <MenuItem Header="_Search nodes" InputGesture="Ctrl+F" Click="OnSearchNodes" />
         <MenuItem Header="3D: _fit" Click="OnFit3D" />
         <Separator />
-        <MenuItem Header="_Colour mode">
-          <MenuItem x:Name="DarkModeItem" Header="_Dark" Tag="dark" ToggleType="Radio" GroupName="colormode" Click="OnColorMode" />
-          <MenuItem x:Name="LightModeItem" Header="_Light" Tag="light" ToggleType="Radio" GroupName="colormode" Click="OnColorMode" />
-          <MenuItem x:Name="UserModeItem" Header="_Custom colours…" Tag="user" ToggleType="Radio" GroupName="colormode" Click="OnColorMode" />
+        <MenuItem Header="_Panels">
+          <MenuItem x:Name="SidePanelsItem" Header="_3D preview and inspector" ToggleType="CheckBox" IsChecked="True" Click="OnToggleSide" />
+          <MenuItem x:Name="PreviewPaneItem" Header="3D _preview panel" ToggleType="CheckBox" IsChecked="True" Click="OnTogglePreviewPane" />
+          <MenuItem x:Name="InfoPaneItem" Header="_Info panel" ToggleType="CheckBox" IsChecked="True" Click="OnToggleInfoPane" />
+          <Separator />
+          <MenuItem Header="3D preview in own _window" Click="OnFloatPreview" />
+          <MenuItem Header="_Info panel in own window" Click="OnFloatInfo" />
+          <Separator />
+          <MenuItem Header="_Reset panel layout" Click="OnResetLayout" />
         </MenuItem>
-        <MenuItem Header="Node _design">
-          <MenuItem x:Name="StyleClassicItem" Header="_Classic" Tag="Classic" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
-          <MenuItem x:Name="StyleFlatItem" Header="_Flat" Tag="Flat" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
-          <MenuItem x:Name="StyleSoftItem" Header="_Soft" Tag="Soft" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
-          <MenuItem x:Name="StyleOutlineItem" Header="_Outline" Tag="Outline" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
+        <MenuItem Header="Node _ribbon">
+          <MenuItem x:Name="RibbonItem" Header="_Show" ToggleType="CheckBox" IsChecked="True" Click="OnToggleRibbon" />
+          <MenuItem x:Name="CompactRibbonItem" Header="_Compact" ToggleType="CheckBox" Click="OnCompactRibbon" />
         </MenuItem>
-        <MenuItem x:Name="CompactRibbonItem" Header="Compact node _ribbon" ToggleType="CheckBox" Click="OnCompactRibbon" />
-        <MenuItem Header="_UI sizes (nodes, ribbon)…" Click="OnUiSizes" />
-        <MenuItem Header="3D preview c_olours…" Click="OnPreviewColors" />
+        <MenuItem Header="_Appearance">
+          <MenuItem Header="_Colour mode">
+            <MenuItem x:Name="DarkModeItem" Header="_Dark" Tag="dark" ToggleType="Radio" GroupName="colormode" Click="OnColorMode" />
+            <MenuItem x:Name="LightModeItem" Header="_Light" Tag="light" ToggleType="Radio" GroupName="colormode" Click="OnColorMode" />
+            <MenuItem x:Name="UserModeItem" Header="_Custom colours…" Tag="user" ToggleType="Radio" GroupName="colormode" Click="OnColorMode" />
+          </MenuItem>
+          <MenuItem Header="Node _design">
+            <MenuItem x:Name="StyleClassicItem" Header="_Classic" Tag="Classic" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
+            <MenuItem x:Name="StyleFlatItem" Header="_Flat" Tag="Flat" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
+            <MenuItem x:Name="StyleSoftItem" Header="_Soft" Tag="Soft" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
+            <MenuItem x:Name="StyleOutlineItem" Header="_Outline" Tag="Outline" ToggleType="Radio" GroupName="nodestyle" Click="OnNodeStyle" />
+          </MenuItem>
+          <Separator />
+          <MenuItem Header="_UI sizes (nodes, ribbon)…" Click="OnUiSizes" />
+          <MenuItem Header="3D preview c_olours…" Click="OnPreviewColors" />
+        </MenuItem>
       </MenuItem>
 
       <MenuItem x:Name="SolutionMenu" Header="_Solution">
@@ -105,11 +116,12 @@
         <MenuItem Header="_Shortcuts" Click="OnShortcuts" />
         <MenuItem Header="Connect _AI agent (MCP)…" Click="OnConnectAgent" />
         <Separator />
-        <MenuItem Header="Check for _updates…" Click="OnCheckUpdates" />
-        <MenuItem x:Name="AutoUpdateItem" Header="_Check for updates at start" ToggleType="CheckBox" Click="OnAutoUpdate" />
-        <MenuItem Header="Update _channel">
-          <MenuItem x:Name="ChannelStableItem" Header="_Stable" Tag="stable" ToggleType="Radio" GroupName="updatechannel" Click="OnUpdateChannel" />
-          <MenuItem x:Name="ChannelBetaItem" Header="_Beta (incl. pre-releases)" Tag="beta" ToggleType="Radio" GroupName="updatechannel" Click="OnUpdateChannel" />
+        <MenuItem Header="_Updates">
+          <MenuItem Header="Check _now…" Click="OnCheckUpdates" />
+          <MenuItem x:Name="AutoUpdateItem" Header="Check at _start" ToggleType="CheckBox" Click="OnAutoUpdate" />
+          <Separator />
+          <MenuItem x:Name="ChannelStableItem" Header="Channel: _stable" Tag="stable" ToggleType="Radio" GroupName="updatechannel" Click="OnUpdateChannel" />
+          <MenuItem x:Name="ChannelBetaItem" Header="Channel: _beta (incl. pre-releases)" Tag="beta" ToggleType="Radio" GroupName="updatechannel" Click="OnUpdateChannel" />
         </MenuItem>
       </MenuItem>
     </Menu>

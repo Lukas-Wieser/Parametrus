@@ -130,7 +130,7 @@ Otherwise the node reports "AET4FreeCAD is not installed … No module named 'Fs
 1. Start Parametrus with host Blender. Parametrus installs the bridge addon itself at every start (copies `blender/parametrus_bridge` to
    `%APPDATA%\Blender Foundation\Blender\<version>\scripts\addons`, on Linux `~/.config/blender/<version>/scripts/addons`;
    Blender must have been started once before) and enables it once in Blender's preferences.
-2. Start Blender normally or with *Solution → Blender: start Blender with bridge* (`blender --addons parametrus_bridge`).
+2. Start Blender normally or with *Solution → Blender → Start Blender with bridge* (`blender --addons parametrus_bridge`).
    Panel in the 3D view: sidebar → *Parametrus* (start/stop). Port in the add-on preferences or `PARAMETRUS_BLENDER_PORT`.
 3. Units: Parametrus works in mm, Blender in m (factor 0.001, `PARAMETRUS_BLENDER_SCALE`). Everything returned by the bridge is in mm.
 
@@ -161,7 +161,7 @@ parallel flanges (mean flange thickness). Names not in the table are looked up i
 
 **Performance:** identical beams/columns (profile, length, attributes) share one geometry: in FreeCAD as App::Link to a
 hidden master (group "Parametrus shared parts"), in Blender as shared mesh data. Can be switched off via
-*Solution → FreeCAD/Blender: identical members …*. Python code in FreeCAD then sees links (`o.getLinkedObject(True)`).
+*Solution → FreeCAD/Blender → Identical members …*. Python code in FreeCAD then sees links (`o.getLinkedObject(True)`).
 Properties are only written when they change (otherwise FreeCAD recomputes everything).
 
 Tests: `dotnet test tests/Parametrus.Blender.Tests` starts `blender -b` (path via `PARAMETRUS_BLENDER_EXE`);
@@ -209,9 +209,9 @@ dotnet publish src/Parametrus -c Release -f net8.0 -r linux-x64 --self-contained
 
 ## Updates and installer
 
-*Help → Check for updates…* asks the GitHub releases of this repository (one anonymous request, nothing is sent about you)
+*Help → Updates → Check now…* asks the GitHub releases of this repository (one anonymous request, nothing is sent about you)
 and shows the release notes with a **Download** button; Parametrus never downloads or installs anything by itself. At start
-the check runs at most once a day. Switch it off under *Help → Check for updates at start* or with the environment
+the check runs at most once a day. Switch it off under *Help → Updates → Check at start* or with the environment
 variable `PARAMETRUS_NO_UPDATE_CHECK=1`. *Update channel*: Stable (releases only) or Beta (also pre-releases).
 
 Windows releases contain an installer (`parametrus-v<version>_win-x64-setup.exe`, Inno Setup, `installer/parametrus.iss`) that asks
@@ -249,7 +249,7 @@ At runtime `TeklaAssemblyResolver` loads the DLLs from:
 4. registry `HKLM\SOFTWARE\Trimble\Tekla Structures`
 5. `C:\Program Files\Tekla Structures\<version>\bin` and `C:\TeklaStructures\<version>\bin`
 
-If something goes wrong: *Solution → Tekla diagnostics* shows the search folders and load errors.
+If something goes wrong: *Solution → Tekla → Diagnostics* shows the search folders and load errors.
 Without Tekla the editor still starts; all non-Tekla nodes work, Tekla nodes report "not connected".
 
 ## Data model
@@ -323,7 +323,7 @@ Drawing nodes only create when `Run = true` (e.g. with a *Button*) and replace t
 | Align | select several nodes → right-click or *Edit › Align* (Alt+arrows, Alt+H, Alt+V); nodes snap to edges/centres of others while moving (Alt = free) |
 | 3D preview | F9: wireframe of all points/lines/polylines and parts (also with Run off); left drag = orbit, right/middle = pan, wheel = zoom, double-click = zoom all; views 3D/Top/Bottom/Front/Back/Left/Right; selection highlighted |
 | Side panes | 3D preview and info panel can be undocked into own windows (⧉) and docked left or right (⇄) |
-| Appearance | *View → Colour mode* (dark, light, custom colours for canvas, nodes and ribbon), *View → UI sizes* (node size, ribbon and header text/icon size) |
+| Appearance | *View → Appearance → Colour mode* (dark, light, custom colours for canvas, nodes and ribbon), *View → Appearance → UI sizes* (node size, ribbon and header text/icon size) |
 
 Required inputs: filled port and `*`; if one is missing it is red and the node footer shows "Needs: …". Optional inputs:
 hollow port, italic. Port colours: white = item, blue = list, orange = tree; dashed wire = several branches. Header

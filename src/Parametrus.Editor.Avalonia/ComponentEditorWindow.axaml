@@ -45,26 +45,36 @@
           <MenuItem Header="Distribute horizontally (equal gaps)" Tag="DistributeH" InputGesture="Alt+Shift+H" Click="OnAlign" />
         </MenuItem>
         <MenuItem Header="_Group selection…" InputGesture="Ctrl+G" Click="OnGroup" />
+        <MenuItem Header="Custom _node">
+        </MenuItem>
       </MenuItem>
       <MenuItem Header="_View" SubmenuOpened="OnViewOpened">
         <MenuItem Header="_Zoom to fit" InputGesture="F" Click="OnZoomToFit" />
-        <MenuItem x:Name="SidePanelsItem" Header="_3D preview and inspector" ToggleType="CheckBox" IsChecked="True" Click="OnToggleSide" />
-        <MenuItem x:Name="PreviewPaneItem" Header="3D _preview panel" ToggleType="CheckBox" IsChecked="True" Click="OnTogglePreviewPane" />
-        <MenuItem x:Name="InfoPaneItem" Header="_Info panel" ToggleType="CheckBox" IsChecked="True" Click="OnToggleInfoPane" />
-        <MenuItem Header="3D preview in own _window" Click="OnFloatPreview" />
-        <MenuItem Header="_Info panel in own window" Click="OnFloatInfo" />
-        <MenuItem Header="_Reset panel layout" Click="OnResetLayout" />
-        <MenuItem x:Name="RibbonItem" Header="Node _ribbon" ToggleType="CheckBox" IsChecked="True" Click="OnToggleRibbon" />
         <MenuItem Header="_Search nodes" InputGesture="Ctrl+F" Click="OnSearchNodes" />
         <MenuItem Header="3D: _fit" Click="OnFit3D" />
         <Separator />
-        <MenuItem Header="Node _design">
-          <MenuItem x:Name="StyleClassicItem" Header="_Classic" Tag="Classic" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
-          <MenuItem x:Name="StyleFlatItem" Header="_Flat" Tag="Flat" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
-          <MenuItem x:Name="StyleSoftItem" Header="_Soft" Tag="Soft" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
-          <MenuItem x:Name="StyleOutlineItem" Header="_Outline" Tag="Outline" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
+        <MenuItem Header="_Panels">
+          <MenuItem x:Name="SidePanelsItem" Header="_3D preview and inspector" ToggleType="CheckBox" IsChecked="True" Click="OnToggleSide" />
+          <MenuItem x:Name="PreviewPaneItem" Header="3D _preview panel" ToggleType="CheckBox" IsChecked="True" Click="OnTogglePreviewPane" />
+          <MenuItem x:Name="InfoPaneItem" Header="_Info panel" ToggleType="CheckBox" IsChecked="True" Click="OnToggleInfoPane" />
+          <Separator />
+          <MenuItem Header="3D preview in own _window" Click="OnFloatPreview" />
+          <MenuItem Header="_Info panel in own window" Click="OnFloatInfo" />
+          <Separator />
+          <MenuItem Header="_Reset panel layout" Click="OnResetLayout" />
         </MenuItem>
-        <MenuItem x:Name="CompactRibbonItem" Header="Compact node _ribbon" ToggleType="CheckBox" Click="OnCompactRibbon" />
+        <MenuItem Header="Node _ribbon">
+          <MenuItem x:Name="RibbonItem" Header="_Show" ToggleType="CheckBox" IsChecked="True" Click="OnToggleRibbon" />
+          <MenuItem x:Name="CompactRibbonItem" Header="_Compact" ToggleType="CheckBox" Click="OnCompactRibbon" />
+        </MenuItem>
+        <MenuItem Header="_Appearance">
+          <MenuItem Header="Node _design">
+            <MenuItem x:Name="StyleClassicItem" Header="_Classic" Tag="Classic" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
+            <MenuItem x:Name="StyleFlatItem" Header="_Flat" Tag="Flat" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
+            <MenuItem x:Name="StyleSoftItem" Header="_Soft" Tag="Soft" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
+            <MenuItem x:Name="StyleOutlineItem" Header="_Outline" Tag="Outline" ToggleType="Radio" GroupName="cnodestyle" Click="OnNodeStyle" />
+          </MenuItem>
+        </MenuItem>
       </MenuItem>
     </Menu>
     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="6,4">

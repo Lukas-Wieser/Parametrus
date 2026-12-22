@@ -395,7 +395,7 @@ namespace Parametrus.Editor.Avalonia
             public NodeLayout Local;
         }
 
-        /// <summary>Size of the node UI (1 = 100 %), from View > Node size; node positions are not scaled.</summary>
+        /// <summary>Size of the node UI (1 = 100 %), from View > Appearance > UI sizes; node positions are not scaled.</summary>
         public static double NodeScale => UiSettings.NodeScale;
 
         private static Rect ScaleRect(Rect r, Point o, double k) => new Rect(o.X + (r.X - o.X) * k, o.Y + (r.Y - o.Y) * k, r.Width * k, r.Height * k);
@@ -429,7 +429,7 @@ namespace Parametrus.Editor.Avalonia
             return t;
         }
 
-        /// <summary>Header icon and title size (View > UI sizes), in node units before NodeScale.</summary>
+        /// <summary>Header icon and title size (View > Appearance > UI sizes), in node units before NodeScale.</summary>
         private static double IconW => UiSettings.HeaderIconSize;
         private static double HeaderFont => UiSettings.HeaderFontSize;
         /// <summary>Header icon of a (scaled) layout, in world coordinates.</summary>
@@ -2529,11 +2529,19 @@ namespace Parametrus.Editor.Avalonia
             var port = HoverPort(world);
             var node = HitNode(world)?.Node;
             var grpHit = port == null && node == null ? HitGroupTitle(world) : null;
+            MenuItem parent = null;     // submenu that Item/Check fill at the moment (null = the context menu itself)
             void Item(string header, Action a, bool enabled = true)
             {
                 var mi = new MenuItem { Header = header, IsEnabled = enabled };
                 mi.Click += (s, e) => a();
-                menu.Items.Add(mi);
+                if (parent != null) parent.Items.Add(mi); else menu.Items.Add(mi);
+            }
+            void Sub(string header, Action fill)
+            {
+                var m = new MenuItem { Header = header };
+                var outer = parent;
+                parent = m; fill(); parent = outer;
+                if (m.Items.Count > 0) (outer != null ? outer.Items : menu.Items).Add(m);
             }
             void Check(string header, bool on, Action a) => Item((on ? "✓ " : "   ") + header, a);
             if (grpHit != null)
@@ -2546,27 +2554,30 @@ namespace Parametrus.Editor.Avalonia
             // data tree modifiers of a port: collapse or separate, plus compact and reverse (each switches on/off)
             void ModifierItems(PortModifier cur, Action<PortModifier> set)
             {
-                menu.Items.Add(new Separator());
-                foreach (var (flag, text) in new[] { (PortModifier.Collapse, "Collapse – one list"), (PortModifier.Separate, "Separate – one branch per item"),
-                                                     (PortModifier.Compact, "Compact paths"), (PortModifier.Reverse, "Reverse lists") })
+                var active = string.Join(", ", new[] { PortModifier.Collapse, PortModifier.Separate, PortModifier.Compact, PortModifier.Reverse }.Where(f => (cur & f) != 0));
+                Sub(active.Length == 0 ? "Data tree" : $"✓ Data tree: {active}", () =>
                 {
-                    var f = flag;
-                    bool on = (cur & f) != 0;
-                    Item((on ? "✓ " : "   ") + text, () =>
+                    foreach (var (flag, text) in new[] { (PortModifier.Collapse, "Collapse – one list"), (PortModifier.Separate, "Separate – one branch per item"),
+                                                         (PortModifier.Compact, "Compact paths"), (PortModifier.Reverse, "Reverse lists") })
                     {
-                        var m = on ? cur & ~f : cur | f;
-                        if (!on && f == PortModifier.Collapse) m &= ~PortModifier.Separate;
-                        if (!on && f == PortModifier.Separate) m &= ~PortModifier.Collapse;
-                        set(m);
-                    });
-                }
-                Item("   No modifier", () => set(PortModifier.None), cur != PortModifier.None);
+                        var f = flag;
+                        bool on = (cur & f) != 0;
+                        Item((on ? "✓ " : "   ") + text, () =>
+                        {
+                            var m = on ? cur & ~f : cur | f;
+                            if (!on && f == PortModifier.Collapse) m &= ~PortModifier.Separate;
+                            if (!on && f == PortModifier.Separate) m &= ~PortModifier.Collapse;
+                            set(m);
+                        });
+                    }
+                    Item("   No modifier", () => set(PortModifier.None), cur != PortModifier.None);
+                });
             }
 
             // expression applied to every item of a port (x = the item)
             void ExpressionItem(string cur, Action<string> set)
             {
-                Item((string.IsNullOrEmpty(cur) ? "   Expression…" : $"✓ Expression: {cur}…"), () => EditTextRequested?.Invoke(
+                Item((string.IsNullOrEmpty(cur) ? "Expression…" : $"✓ Expression: {cur}…"), () => EditTextRequested?.Invoke(
                     "Expression for every item, x = the item (e.g. x - 1, x * 2, round(x)); empty = none", cur ?? "", s =>
                     {
                         var e = string.IsNullOrWhiteSpace(s) ? null : s.Trim();
@@ -2575,7 +2586,7 @@ namespace Parametrus.Editor.Avalonia
                             catch (Exception ex) { StatusMessage?.Invoke($"Expression not valid: {ex.Message}"); return; }
                         set(e);
                     }));
-                if (!string.IsNullOrEmpty(cur)) Item("   No expression", () => set(null));
+                if (!string.IsNullOrEmpty(cur)) Item("No expression", () => set(null));
             }
 
             if (port != null)
@@ -2589,9 +2600,12 @@ namespace Parametrus.Editor.Avalonia
                 Item($"Set value of '{ip.Name}'…", () => EditTextRequested?.Invoke($"{ip.Owner.DisplayName} › {ip.Name} (one value per line)",
                     ip.PersistentData == null ? "" : string.Join("\n", ip.PersistentData.AllData().Select(DisplayFormatter.Format)),
                     txt => SetStoredValues(ip, txt)));
-                Item("Clear value", () => { Snapshot(); ip.PersistentData = new DataTree(); ip.Owner.Expire(); Changed(); }, ip.PersistentData != null && !ip.PersistentData.IsEmpty);
-                Item("Reset to default", () => { Snapshot(); ip.PersistentData = ip.DefaultValue != null ? DataTree.FromItem(ip.DefaultValue) : new DataTree(); ip.Owner.Expire(); Changed(); });
-                Item("Store current data as value", () => { Snapshot(); ip.PersistentData = ip.CollectedData?.Duplicate() ?? new DataTree(); ip.Owner.Expire(); Changed(); }, ip.IsConnected && ip.CollectedData != null && !ip.CollectedData.IsEmpty);
+                Sub("Value", () =>
+                {
+                    Item("Clear value", () => { Snapshot(); ip.PersistentData = new DataTree(); ip.Owner.Expire(); Changed(); }, ip.PersistentData != null && !ip.PersistentData.IsEmpty);
+                    Item("Reset to default", () => { Snapshot(); ip.PersistentData = ip.DefaultValue != null ? DataTree.FromItem(ip.DefaultValue) : new DataTree(); ip.Owner.Expire(); Changed(); });
+                    Item("Store current data as value", () => { Snapshot(); ip.PersistentData = ip.CollectedData?.Duplicate() ?? new DataTree(); ip.Owner.Expire(); Changed(); }, ip.IsConnected && ip.CollectedData != null && !ip.CollectedData.IsEmpty);
+                });
                 var wd = new MenuItem { Header = "Wires" };
                 foreach (WireDisplay w in Enum.GetValues(typeof(WireDisplay)))
                 {
@@ -2622,19 +2636,31 @@ namespace Parametrus.Editor.Avalonia
                 menu.Items.Add(new Separator());
                 Item("Rename…  (F2)", () => RenameNode(node));
                 var edit = EditAction(node);
-                if (edit != null) Item("Edit…", edit);
+                if (edit != null) Item(node is ScriptNodeBase ? "Edit code…" : node is ComponentNode ? "Edit custom node…" : "Edit…", edit);
+                if (node is ScriptNodeBase sn && sn.Blocked)
+                    Item("Allow this script to run", () => { sn.Blocked = false; sn.Expire(); RequestSolve(); InvalidateVisual(); });
+                menu.Items.Add(new Separator());
                 Check("Enabled" + many + "  (Ctrl+E)", node.Enabled, () => SetEnabled(targets, !node.Enabled));
                 Check("Preview" + many + "  (Ctrl+H)", node.Preview, () => SetPreview(targets, !node.Preview));
-                menu.Items.Add(PreviewColorMenu(node, targets, many));
-                var size = new MenuItem { Header = "Size" + many };
-                foreach (var (lvl, name) in new[] { (0, "Full"), (1, "Compact – symbol and name"), (2, "Symbol only") })
+                if (node is PanelNode pn0) Check("Whole text as one item", pn0.Multiline, () => { Snapshot(); pn0.Multiline = !pn0.Multiline; pn0.Expire(); Changed(); });
+                if (node is IVariableInputs vi)
                 {
-                    var lv = lvl;
-                    var mi = new MenuItem { Header = (node.Collapse == lv ? "● " : "   ") + name };
-                    mi.Click += (s2, e2) => { Snapshot(); foreach (var t in targets) t.Collapse = lv; Changed(false); };
-                    size.Items.Add(mi);
+                    Item("Add input", () => { Snapshot(); node.AddVariableInput(); Changed(); }, node.Inputs.Count < vi.MaxInputs);
+                    Item("Remove last input", () => { Snapshot(); node.RemoveVariableInput(node.Inputs.Count - 1); Changed(); }, node.Inputs.Count > vi.MinInputs);
                 }
-                menu.Items.Add(size);
+                Sub("Appearance", () =>
+                {
+                    parent.Items.Add(PreviewColorMenu(node, targets, many));
+                    var size = new MenuItem { Header = "Size" + many };
+                    foreach (var (lvl, name) in new[] { (0, "Full"), (1, "Compact – symbol and name"), (2, "Symbol only") })
+                    {
+                        var lv = lvl;
+                        var mi = new MenuItem { Header = (node.Collapse == lv ? "● " : "   ") + name };
+                        mi.Click += (s2, e2) => { Snapshot(); foreach (var t in targets) t.Collapse = lv; Changed(false); };
+                        size.Items.Add(mi);
+                    }
+                    parent.Items.Add(size);
+                });
                 var lacing = new MenuItem { Header = "Matching" };
                 foreach (Lacing la in Enum.GetValues(typeof(Lacing)))
                 {
@@ -2645,53 +2671,39 @@ namespace Parametrus.Editor.Avalonia
                     lacing.Items.Add(mi);
                 }
                 menu.Items.Add(lacing);
-                if (node is IVariableInputs vi)
-                {
-                    Item("Add input", () => { Snapshot(); node.AddVariableInput(); Changed(); }, node.Inputs.Count < vi.MaxInputs);
-                    Item("Remove last input", () => { Snapshot(); node.RemoveVariableInput(node.Inputs.Count - 1); Changed(); }, node.Inputs.Count > vi.MinInputs);
-                }
-                if (node is PanelNode pn0) Check("Whole text as one item", pn0.Multiline, () => { Snapshot(); pn0.Multiline = !pn0.Multiline; pn0.Expire(); Changed(); });
                 if (!(node is RemoteNodeBase) && node.Outputs.Count > 0)
                 {
                     if (node.Outputs.Count == 1) Item("Make remote connection", () => MakeRemoteConnection(node.Outputs[0]));
-                    else
-                    {
-                        var rc = new MenuItem { Header = "Make remote connection" };
-                        foreach (var o in node.Outputs) { var oo = o; var mi = new MenuItem { Header = o.Name }; mi.Click += (s2, e2) => MakeRemoteConnection(oo); rc.Items.Add(mi); }
-                        menu.Items.Add(rc);
-                    }
+                    else Sub("Make remote connection", () => { foreach (var o in node.Outputs) { var oo = o; Item(o.Name, () => MakeRemoteConnection(oo)); } });
                 }
                 menu.Items.Add(new Separator());
                 Item("Duplicate", Duplicate);
                 Item("Delete", DeleteSelection);
                 menu.Items.Add(new Separator());
                 menu.Items.Add(AlignMenu());
-                Item("Group selection…", GroupSelection);
-                Item("Create custom node from selection…  (Ctrl+Shift+G)", () => { if (TopLevel.GetTopLevel(this) is Window w) _ = ComponentEditing.CreateFromSelection(w, this); });
-                var grpOf = Graph.GroupOf(node);
-                if (grpOf != null) Item($"Remove from group '{grpOf.Name}'", () => { Snapshot(); grpOf.Members.Remove(node.Id); Graph.Groups.RemoveAll(x => x.Members.Count == 0); Changed(false); });
-                if (node is ScriptNodeBase sn)
+                Sub("Group", () =>
                 {
-                    menu.Items.Add(new Separator());
-                    Item("Edit code…", () => EditScript(sn));
-                    if (sn.Blocked) Item("Allow this script to run", () => { sn.Blocked = false; sn.Expire(); RequestSolve(); InvalidateVisual(); });
-                }
+                    Item("Group selection…  (Ctrl+G)", GroupSelection);
+                    var grpOf = Graph.GroupOf(node);
+                    if (grpOf != null) Item($"Remove from group '{grpOf.Name}'", () => { Snapshot(); grpOf.Members.Remove(node.Id); Graph.Groups.RemoveAll(x => x.Members.Count == 0); Changed(false); });
+                });
+                Sub("Custom node", () =>
+                {
+                    Item("Create from selection…  (Ctrl+Shift+G)", () => { if (TopLevel.GetTopLevel(this) is Window w) _ = ComponentEditing.CreateFromSelection(w, this); });
+                    if (node is ComponentNode cn) Item("Unpack (replace by its content)", () => Unpack(cn));
+                });
                 if (CanOpenAsScript(node))
                     Item("Open as editable C# script…", () => OpenAsScript(node));
-                if (node is ComponentNode cn)
-                {
-                    menu.Items.Add(new Separator());
-                    Item("Edit custom node…", () => ComponentEditRequested?.Invoke(cn));
-                    Item("Unpack (replace by its content)", () => Unpack(cn));
-                }
                 if (node is INodeCommands nc)
                 {
                     var cmds = nc.GetCommands().ToList();
                     if (cmds.Count > 0) menu.Items.Add(new Separator());
-                    foreach (var c in cmds)
+                    // commands of one host program ("Blender: …") share a submenu with its name
+                    foreach (var byHost in cmds.GroupBy(c => Parametrus.Core.Hosting.Hosts.Active.FirstOrDefault(h => c.Name.StartsWith(h.Name + ": ", StringComparison.Ordinal))?.Name))
                     {
-                        var cmd = c;
-                        Item(cmd.Name, () => { Snapshot(); cmd.Execute(); Changed(); });
+                        void Add(string header, NodeCommand cmd) => Item(header, () => { Snapshot(); cmd.Execute(); Changed(); });
+                        if (byHost.Key == null) foreach (var c in byHost) Add(c.Name, c);
+                        else Sub(byHost.Key, () => { foreach (var c in byHost) Add(c.Name.Substring(byHost.Key.Length + 2), c); });
                     }
                 }
                 menu.Items.Add(new Separator());

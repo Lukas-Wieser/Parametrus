@@ -306,6 +306,15 @@ namespace Parametrus.Editor.Avalonia
             if (changed) { _canvas.IsDirty = true; _canvas.RequestSolve(); }
         }
 
+        /// <summary>"Blender: _start Blender" inside the "Blender" submenu reads "_Start Blender".</summary>
+        private static string CommandHeader(string name, string host)
+        {
+            if (!name.StartsWith(host + ": ", StringComparison.Ordinal)) return name;
+            var s = name.Substring(host.Length + 2);
+            var i = s.StartsWith("_", StringComparison.Ordinal) ? 1 : 0;
+            return i < s.Length ? s.Substring(0, i) + char.ToUpperInvariant(s[i]) + s.Substring(i + 1) : s;
+        }
+
         /// <summary>Entries of the Solution menu that depend on the host program (run on/off, connection, host commands, host switch).</summary>
         private void AddHostMenu()
         {
@@ -314,19 +323,24 @@ namespace Parametrus.Editor.Avalonia
             if (hosts.Count > 0)
             {
                 solve.Items.Add(new Separator());
-                solve.Items.Add(M($"{(hosts.Count > 1 ? "All hosts" : hosts[0].Name)}: Run _on for all nodes", () => SetRunAll(true)));
-                solve.Items.Add(M($"{(hosts.Count > 1 ? "All hosts" : hosts[0].Name)}: Run o_ff for all nodes", () => SetRunAll(false)));
+                solve.Items.Add(M("Run _on for all nodes", () => SetRunAll(true)));
+                solve.Items.Add(M("Run o_ff for all nodes", () => SetRunAll(false)));
+                solve.Items.Add(new Separator());
                 foreach (var host in hosts)
                 {
+                    // one submenu per host program: its commands and the diagnostics
                     var h = host;
-                    solve.Items.Add(M($"{h.Name} _diagnostics…", () => { UpdateHostStatus(); _ = Info($"{h.Name} diagnostics", _hostSummary + "\n\n" + h.Diagnostics()); }));
+                    var sub = M("_" + h.Name);
                     foreach (var hc in (h as HostAdapterBase)?.Commands ?? Enumerable.Empty<HostCommand>())
                     {
                         var cmd = hc;
-                        var mi = M(cmd.Name, () => { var msg = cmd.Execute(); UpdateHostStatus(); if (!string.IsNullOrEmpty(msg)) _ = Dialogs.Info(this, h.AppName, msg, cmd.BriefMessage && msg.StartsWith("Started") ? 3000 : 0); });
+                        var mi = M(CommandHeader(cmd.Name, h.Name), () => { var msg = cmd.Execute(); UpdateHostStatus(); if (!string.IsNullOrEmpty(msg)) _ = Dialogs.Info(this, h.AppName, msg, cmd.BriefMessage && msg.StartsWith("Started") ? 3000 : 0); });
                         if (cmd.Description != null) ToolTip.SetTip(mi, cmd.Description);
-                        solve.Items.Add(mi);
+                        sub.Items.Add(mi);
                     }
+                    if (sub.Items.Count > 0) sub.Items.Add(new Separator());
+                    sub.Items.Add(M("_Diagnostics…", () => { UpdateHostStatus(); _ = Info($"{h.Name} diagnostics", _hostSummary + "\n\n" + h.Diagnostics()); }));
+                    solve.Items.Add(sub);
                 }
             }
             if (AvaloniaEditor.Hosts != null)
