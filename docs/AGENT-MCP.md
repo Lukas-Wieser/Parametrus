@@ -65,6 +65,7 @@ its system prompt from the same text plus the open file and node types.
 | `docs_read` | The file format and data model reference (AGENTS.md). |
 | `catalog_search`, `node_describe` | Find nodes; exact ports, types, defaults, enum values, state keys. |
 | `graph_get` | Nodes (values, state, port lists) and wires as `id[0:Name] -> id[1:Name]`; paged, or only chosen nodes. |
+| `graph_image` | Picture of the graph, see *Layout and picture*. |
 | `graph_validate` | Like `parametrus-cli validate` (`solve`, `host`, `check_scripts`). |
 | `node_output` | Solve without CAD program and show what nodes compute. |
 | `graph_new` | Create an empty graph file. |
@@ -94,11 +95,26 @@ show the code to the user; scripts run with the user's rights inside Parametrus.
 ```
 
 Operations: `add_node`, `remove_node`, `set_node`, `set_input`, `set_state`, `connect`, `disconnect`, `add_group`,
-`remove_group`. Nodes are addressed by id, by an alias from an earlier `add_node`, or by a unique label; ports by name
+`set_group`, `remove_group`, `arrange`. Nodes are addressed by id, by an alias from an earlier `add_node`, or by a unique label; ports by name
 or index. Values: `5`, `"text"`, `true`, `[1,2,3]`, `[[1,2],[3]]` (branches), `"pt:0;0;0"` (typed: `pt vec iv line pln num int bool`).
 A patch is all-or-nothing, runs on a copy, and is checked with the validator; a patch that adds errors is not written
 unless `allow_errors` is set. The result contains the diff, the validation, the ids of new nodes and, after writing,
 `undo_to` (version id for `history_restore`).
+
+## Layout and picture
+
+For tidying a graph the agent needs to know how big things are and how they look:
+
+- `graph_get` gives `x`, `y`, `w`, `h` of every node, the frame of every group and a `layout` report: node overlaps, wires
+  running backwards, overlapping groups. With a running editor the sizes are the real ones (also for files that are not open),
+  without one they are estimated.
+- The `graph_patch` operation `arrange` (`{group? | nodes?, gap_x?, gap_y?, aspect?}`) places the nodes in columns along the wires, keeps
+  every group together and removes overlaps. Tall columns are spread over several ones so the drawing has about the shape of a
+  screen (`aspect` = width / height, default 1.7). It is normally the last operation after `add_group` and labels; preview, diff, Undo
+  and version history work as for every patch.
+- `graph_image` (needs a running editor with live access) returns a PNG of the graph as the editor draws it, with number tags
+  that the legend maps to the nodes; `group` / `nodes` zoom in, `proposal` shows a patch before it is applied. The user's view
+  is not touched.
 
 ## Version history
 

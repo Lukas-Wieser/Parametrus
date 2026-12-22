@@ -30,7 +30,7 @@ namespace Parametrus.Editor.Avalonia
     /// Node graph canvas, drawn in one pass (no control per node): pan (middle/right drag), zoom (wheel), select (click,
     /// rubber band), move, connect (drag from port to port), widgets of input nodes (slider, toggle, button, text box, picker).
     /// </summary>
-    public sealed class GraphCanvas : Control
+    public sealed partial class GraphCanvas : Control
     {
         private const double RowH = 18, PortR = 4.5, MinW = 130, WidgetH = 22, PanelMinH = 28;
 
@@ -571,6 +571,7 @@ namespace Parametrus.Editor.Avalonia
                 }
                 DrawRemoteLinks(ctx, layouts);
                 foreach (var l in layouts.Values) if (l.Bounds.Inflate(30).Intersects(vis)) DrawNode(ctx, l);
+                if (_tags != null) DrawTags(ctx, layouts);
                 if (_placeGhost != null && _placePos is Point gpos)
                 {
                     _placeGhost.X = Math.Round(gpos.X); _placeGhost.Y = Math.Round(gpos.Y);

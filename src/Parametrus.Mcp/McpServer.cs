@@ -115,6 +115,8 @@ namespace Parametrus.Mcp
             sb.AppendLine(o.Mode == ApplyMode.Propose
                 ? "Apply mode: propose. graph_patch writes only after a preview: show the user the diff, then repeat the same ops with apply=true and the proposal token."
                 : "Apply mode: direct. graph_patch with apply=true writes at once; the previous state is saved as a version (history_restore undoes it).");
+            sb.AppendLine("Layout and tidying: graph_get gives x, y, w, h of every node and reports overlaps. To tidy a graph, group nodes by function (add_group), label them, and end the patch with {\"op\":\"arrange\"} " +
+                          "instead of computing positions yourself; with a running editor, graph_image shows the result (also of a preview, with its proposal token).");
             sb.AppendLine("Script nodes (C#/Python) run code with the user's rights: tell the user when you add or change script code and show it; graph_patch reports it as script_warning.");
             sb.AppendLine("Every change is saved as a version first; history_list / history_diff / history_restore take it back.");
             if (o.ReadOnly) sb.AppendLine("This server is read-only: you can inspect and validate, not change files.");
@@ -144,7 +146,15 @@ namespace Parametrus.Mcp
             try
             {
                 var result = _tools.Call(name, args);
-                return Content(result.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), false);
+                string image = null;
+                if (result is JsonObject o && o[AgentTools.ImageKey] is JsonValue png)
+                {
+                    image = (string)png;
+                    o.Remove(AgentTools.ImageKey);
+                }
+                var content = Content(result.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }), false);
+                if (image != null) ((JsonArray)content["content"]).Add(new JsonObject { ["type"] = "image", ["data"] = image, ["mimeType"] = "image/png" });
+                return content;
             }
             catch (ToolException ex) { return Content(ex.Message, true); }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is InvalidOperationException || ex is FormatException)

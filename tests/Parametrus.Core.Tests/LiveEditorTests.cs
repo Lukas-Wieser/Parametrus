@@ -31,6 +31,8 @@ namespace Parametrus.Core.Tests
                 Text = text;
                 return new LiveApplyResult { Ok = true, Note = "solved " + reason };
             }
+            public JsonObject Layout(JsonObject request) => new JsonObject { ["sizes"] = new JsonObject() };
+            public JsonObject Image(JsonObject request) => new JsonObject { ["png"] = "AAAA", ["asked"] = (string)request["text"] };
         }
 
         [Fact]
