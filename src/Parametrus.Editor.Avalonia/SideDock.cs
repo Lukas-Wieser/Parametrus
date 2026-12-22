@@ -173,9 +173,29 @@ namespace Parametrus.Editor.Avalonia
 
         private Border _hint;
 
+        private struct NativePoint { public int X, Y; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint pt);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+        /// <summary>Windows: pointer position (screen pixels) and whether the primary button is still held. Elsewhere null.</summary>
+        private static (PixelPoint Pos, bool Down)? NativePointer()
+        {
+            if (!System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows)) return null;
+            try
+            {
+                if (!GetCursorPos(out var pt)) return null;
+                int button = GetSystemMetrics(23) != 0 ? 0x02 : 0x01;   // SM_SWAPBUTTON
+                return (new PixelPoint(pt.X, pt.Y), (GetAsyncKeyState(button) & 0x8000) != 0);
+            }
+            catch (Exception) { return null; }
+        }
+
         /// <summary>
-        /// Moves the floating window with the pane bar (blocks on Windows until the button is released). Near the canvas edge,
-        /// the outer edge of the dock area or another pane a frame shows where the pane would dock; releasing docks it there.
+        /// Moves the floating window with the pane bar. BeginMoveDrag returns at once (Windows posts the move loop), so the
+        /// drag is watched by a timer: near the canvas edge, the outer edge of the dock area or another pane a frame shows
+        /// where the pane would dock; releasing the button docks it there. Without a native pointer query (Linux, macOS)
+        /// the pane docks when the window rests for a moment over a target.
         /// </summary>
         private void DragFloat(Pane p, PointerPressedEventArgs e, Point headerPos)
         {
@@ -183,16 +203,39 @@ namespace Parametrus.Editor.Avalonia
             if (w == null) return;
             var grab = new PixelPoint((int)(headerPos.X * w.RenderScaling), (int)(headerPos.Y * w.RenderScaling));
             DropTarget current = null;
-            EventHandler<PixelPointEventArgs> moved = (s, a) =>
+            var idle = System.Diagnostics.Stopwatch.StartNew();
+            var timer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            EventHandler<PixelPointEventArgs> moved = null;
+
+            void Finish(bool apply)
             {
-                var cursor = w.Position + grab;
+                timer.Stop();
+                w.PositionChanged -= moved;
+                ShowHint(null);
+                if (apply && current != null && p.Float == w) current.Apply();
+            }
+            void Update(PixelPoint cursor)
+            {
                 current = FindDrop(p, this.PointToClient(cursor));
                 ShowHint(current?.Hint);
+            }
+
+            moved = (s, a) => { idle.Restart(); if (NativePointer() == null) Update(w.Position + grab); };
+            timer.Tick += (s, a) =>
+            {
+                if (p.Float != w) { Finish(false); return; }
+                var native = NativePointer();
+                if (native.HasValue)
+                {
+                    Update(native.Value.Pos);
+                    if (!native.Value.Down) Finish(true);
+                }
+                else if (idle.ElapsedMilliseconds > 400 && current != null) Finish(true);
+                else if (idle.ElapsedMilliseconds > 3000) Finish(false);
             };
             w.PositionChanged += moved;
-            try { w.BeginMoveDrag(e); }
-            finally { w.PositionChanged -= moved; ShowHint(null); }
-            if (current != null && p.Float == w) current.Apply();
+            w.BeginMoveDrag(e);
+            timer.Start();
         }
 
         private void ShowHint(Rect? r)
