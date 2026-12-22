@@ -484,6 +484,45 @@ namespace Parametrus.Editor.Avalonia.Tests
         }
 
         [AvaloniaFact]
+        public void InfoPanelCollapsesDataTrees()
+        {
+            var win = new MainWindow { Width = 1000, Height = 900 };
+            win.Show();
+            var canvas = win.GetVisualDescendants().OfType<GraphCanvas>().Single();
+            var g = new NodeGraph();
+            var p = g.Add(new PanelNode { Text = "x" }, 0, 0);
+            var data = new Parametrus.Core.Data.DataTree();
+            data.AddRange(new object[] { 111.0, 222.0 }, new Parametrus.Core.Data.DataPath(0));
+            data.AddRange(new object[] { 333.0 }, new Parametrus.Core.Data.DataPath(1));
+            p.Inputs[0].PersistentData = data;
+            canvas.LoadGraph(g);
+            canvas.SolveNow();
+            canvas.SetSelection(p);
+            var info = win.GetVisualDescendants().OfType<InspectorPanel>().Single();
+            info.Update(canvas);
+            win.UpdateLayout();
+            var box = info.GetVisualDescendants().OfType<global::Avalonia.Controls.CheckBox>().Single();
+            bool Shows(string item) => info.GetVisualDescendants().OfType<global::Avalonia.Controls.SelectableTextBlock>()
+                .Any(t => t.IsEffectivelyVisible && t.Text != null && t.Text.Contains(item));
+            var before = box.IsChecked;
+
+            box.IsChecked = false;
+            win.UpdateLayout();
+            Assert.True(Shows("333"));
+            Shot(win.CaptureRenderedFrame(), "info-tree-open.png");
+
+            info.GetVisualDescendants().OfType<global::Avalonia.Controls.CheckBox>().Single().IsChecked = true;
+            win.UpdateLayout();
+            Assert.False(Shows("111"));
+            Assert.False(Shows("333"));
+            Shot(win.CaptureRenderedFrame(), "info-tree-collapsed.png");
+
+            info.GetVisualDescendants().OfType<global::Avalonia.Controls.CheckBox>().Single().IsChecked = before;
+            canvas.IsDirty = false;
+            win.Close();
+        }
+
+        [AvaloniaFact]
         public void InfoPanelMessagesAreOneSelectableText()
         {
             var win = new MainWindow { Width = 1000, Height = 900 };

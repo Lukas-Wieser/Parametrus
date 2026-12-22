@@ -40,7 +40,12 @@ namespace Parametrus.Editor.Avalonia.Tests
                 canvas.Undo();
                 Assert.Empty(canvas.Graph.Nodes);
             }
-            finally { win.Close(); }
+            finally
+            {
+                // a dirty graph opens the "save changes?" dialog on Close, which nobody answers in a headless test
+                win.GetVisualDescendants().OfType<GraphCanvas>().Single().IsDirty = false;
+                win.Close();
+            }
         }
     }
 }
