@@ -64,8 +64,22 @@ namespace Parametrus.Core.Graph
         void Initialize();
     }
 
+    /// <summary>
+    /// Optional part of an <see cref="INodeLibrary"/>: icons of its nodes, so plugins ship their symbols themselves.
+    /// Node id -> definition on a 16x16 grid: "s:path" (stroked), "f:path" (filled), "sf:stroke|fill" or "t:text".
+    /// </summary>
+    public interface INodeIconProvider
+    {
+        IReadOnlyDictionary<string, string> Icons { get; }
+    }
+
     public static class NodeRegistry
     {
+        private static readonly ConcurrentDictionary<string, string> _icons = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Icon definition contributed by a library, or null (see <see cref="INodeIconProvider"/>).</summary>
+        public static string IconOf(string id) => id != null && _icons.TryGetValue(id, out var d) ? d : null;
+
         private static readonly ConcurrentDictionary<Type, NodeInfo> _byType = new ConcurrentDictionary<Type, NodeInfo>();
         private static readonly ConcurrentDictionary<string, NodeInfo> _byId = new ConcurrentDictionary<string, NodeInfo>(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet<Assembly> _assemblies = new HashSet<Assembly>();
@@ -111,6 +125,8 @@ namespace Parametrus.Core.Graph
                     var lib = (INodeLibrary)Activator.CreateInstance(t);
                     lib.Initialize();
                     if (lib is IProjectSettingsProvider sp) lock (_settingsProviders) _settingsProviders.Add(sp);
+                    if (lib is INodeIconProvider ip)
+                        foreach (var kv in ip.Icons) _icons[kv.Key] = kv.Value;
                 }
                 catch (Exception ex) { lock (_loadErrors) _loadErrors.Add($"{t.FullName}: {ex.Message}"); }
             }

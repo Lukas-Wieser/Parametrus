@@ -80,13 +80,14 @@ namespace Parametrus.Editor.Avalonia
         {
             if (info == null) return null;
             if (Map.TryGetValue(info.Id, out var def)) return def;
+            if ((def = NodeRegistry.IconOf(info.Id)) != null) return def;
             if (info.Id.StartsWith("multi.", StringComparison.OrdinalIgnoreCase))
                 foreach (var m in Parametrus.Core.Hosting.HostNodes.Equivalents(info.Id))
                     if (Map.TryGetValue(m, out def)) return def;
             return null;
         }
 
-        public static bool Has(string id) => id != null && (Map.ContainsKey(id) || (id.StartsWith("multi.", StringComparison.OrdinalIgnoreCase) && Parametrus.Core.Hosting.HostNodes.Equivalents(id).Any(Map.ContainsKey)));
+        public static bool Has(string id) => id != null && (Map.ContainsKey(id) || NodeRegistry.IconOf(id) != null || (id.StartsWith("multi.", StringComparison.OrdinalIgnoreCase) && Parametrus.Core.Hosting.HostNodes.Equivalents(id).Any(Map.ContainsKey)));
 
         /// <summary>Creates the icon of a node (size in px, coloured with the brush).</summary>
         public static Control Create(NodeInfo info, IBrush brush, double size = 16)
