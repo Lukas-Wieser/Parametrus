@@ -36,6 +36,7 @@ namespace Parametrus.DetailCraft.Tests
         public string Token = "secret", Session = "s1";
         public string ConnectFile { get; } = Path.Combine(Path.GetTempPath(), "parametrus-dc-" + Guid.NewGuid().ToString("N") + ".json");
         private int _next;
+        public readonly HashSet<string> Unknown = new HashSet<string>();
 
         public FakeStudio()
         {
@@ -79,6 +80,8 @@ namespace Parametrus.DetailCraft.Tests
             {
                 case "detail_app_info": return Ok(new JsonObject { ["name"] = "Untitled" });
                 case "detail_member_add":
+                    var profile = (string)a["profile"];
+                    if (Unknown.Contains(profile)) return Fail($"Unknown profile \"{profile}\".");
                     var id = "m" + ++_next;
                     Members[id] = (JsonObject)a.DeepClone();
                     return Ok(new JsonObject { ["id"] = id, ["mark"] = "b" + _next });
@@ -212,6 +215,23 @@ namespace Parametrus.DetailCraft.Tests
         }
 
         [Fact]
+        public void Upe_IsPassedThrough_AndSaysWhatToAddWhenDetailCraftLacksIt()
+        {
+            var (g, n) = BeamGraph();
+            Set(n, "Profile", "UPE200");
+            _studio.Unknown.Add("UPE200");
+            g.Solve();
+            Assert.Empty(_studio.Members);
+            Assert.Contains("custom profile named UPE200 (type C, d=200, bf=80, tw=6.0, tf=11.0)", Messages(n));
+
+            _studio.Unknown.Clear();                                 // the user added it
+            Solve(g, n);
+            var m = Assert.Single(_studio.Members).Value;
+            Assert.Equal("UPE200", (string)m["profile"]);
+            Assert.Equal(180.0, (double)m["rotation"]);
+        }
+
+        [Fact]
         public void TekLaFilesLoadTheDetailCraftNodes() =>
             Assert.Contains("detailcraft.struct.beam", HostNodes.Equivalents("tekla.model.beam"));
 
@@ -233,6 +253,7 @@ namespace Parametrus.DetailCraft.Tests
 
         [Theory]
         [InlineData("HE300A", "HEA300")]
+        [InlineData("HE300M", "HEM300")]
         [InlineData("U200", "UPN200")]
         [InlineData("l 100x10", "EA100x100x10.0")]
         [InlineData("CHS114.3x5", "CHS114.3x5.0")]
@@ -247,7 +268,7 @@ namespace Parametrus.DetailCraft.Tests
             var dir = new DirectoryInfo(AppContext.BaseDirectory);
             while (!File.Exists(Path.Combine(dir.FullName, "Parametrus.sln"))) dir = dir.Parent;
             var py = File.ReadAllText(Path.Combine(dir.FullName, "blender", "parametrus_bridge", "profiles.py"));
-            foreach (var series in new[] { "IPE", "HEA", "HEB", "UPN" })
+            foreach (var series in new[] { "IPE", "HEA", "HEB", "UPN", "UPE", "HEM" })
             {
                 var block = Regex.Match(py, "\"" + series + "\": \"\"\"(.*?)\"\"\"", RegexOptions.Singleline).Groups[1].Value;
                 var rows = Regex.Matches(block, @"^ +(\d+) +([\d.]+) +([\d.]+) ", RegexOptions.Multiline).Cast<Match>()

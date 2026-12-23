@@ -104,8 +104,9 @@ lengths always in mm). A new Python-capable host therefore only needs a bridge a
 2. Start Parametrus with host DetailCraft (or `--host tekla,detailcraft`).
 
 So far only Beam, Beam from Line, Column, the position pickers and part attributes exist. Profiles come from
-DetailCraft's catalogue (IPE, HEA, HEB, UPN, equal angles, SHS/RHS/CHS and cold-formed hollow sections, flats); Class
-is not transferred. Parametrus only changes or deletes a member that still has the type and end points it was given.
+DetailCraft's catalogue (IPE, HEA, HEB, UPN, equal angles, SHS/RHS/CHS and cold-formed hollow sections, flats). UPE and
+HEM are not in it: add a custom profile of the same name in DetailCraft once (the node's error message lists the sizes).
+Class is not transferred. Parametrus only changes or deletes a member that still has the type and end points it was given.
 
 ### FreeCAD setup
 

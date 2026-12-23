@@ -16,18 +16,21 @@ namespace Parametrus.DetailCraft
     /// <summary>A profile as DetailCraft knows it: its catalogue name, its size and how it is turned there.</summary>
     public sealed class DcProfile
     {
-        public DcProfile(string name, double h, double b, double turn) { Name = name; H = h; B = b; Turn = turn; }
+        public DcProfile(string name, double h, double b, double turn, string custom = null) { Name = name; H = h; B = b; Turn = turn; Custom = custom; }
         public string Name { get; }
         /// <summary>Depth and width in mm (the section's box).</summary>
         public double H { get; }
         public double B { get; }
         /// <summary>Degrees DetailCraft's section has to be turned about the member so it lies like the Tekla/Parametrus one.</summary>
         public double Turn { get; }
+        /// <summary>Not in DetailCraft's catalogue: what the user has to enter there as a custom profile of this name. Else null.</summary>
+        public string Custom { get; }
     }
 
     /// <summary>
     /// Parametrus profile names to DetailCraft catalogue names. Only sections DetailCraft has: IPE, HEA, HEB, UPN, equal
-    /// angles, CHS, SHS/RHS (hot and cold formed) and flat bars. No C/Z cold-formed sections.
+    /// angles, CHS, SHS/RHS (hot and cold formed) and flat bars. UPE and HEM are passed through by name and work once the
+    /// user has added them as custom profiles in DetailCraft. No C/Z cold-formed sections.
     /// </summary>
     public static class DetailCraftProfiles
     {
@@ -40,13 +43,20 @@ namespace Parametrus.DetailCraft
             { "UPN", "50:50:38 65:65:42 80:80:45 100:100:50 120:120:55 140:140:60 160:160:65 180:180:70 200:200:75 220:220:80 240:240:85 260:260:90 280:280:95 300:300:100 320:320:100 350:350:100 380:380:102 400:400:110" },
         };
 
+        // size:h:b:tw:tf[:r] of series DetailCraft lacks: its custom profile kinds C (no radius) and I
+        internal static readonly Dictionary<string, string> CustomSeries = new Dictionary<string, string>
+        {
+            { "UPE", "80:80:50:4.0:7.0 100:100:55:4.5:7.5 120:120:60:5.0:8.0 140:140:65:5.0:9.0 160:160:70:5.5:9.5 180:180:75:5.5:10.5 200:200:80:6.0:11.0 220:220:85:6.5:12.0 240:240:90:7.0:12.5 270:270:95:7.5:13.5 300:300:100:9.5:15.0 330:330:105:11.0:16.0 360:360:110:12.0:17.0 400:400:115:13.5:18.0" },
+            { "HEM", "100:120:106:12.0:20.0:12 120:140:126:12.5:21.0:12 140:160:146:13.0:22.0:12 160:180:166:14.0:23.0:15 180:200:186:14.5:24.0:15 200:220:206:15.0:25.0:18 220:240:226:15.5:26.0:18 240:270:248:18.0:32.0:21 260:290:268:18.0:32.5:24 280:310:288:18.5:33.0:24 300:340:310:21.0:39.0:27 320:359:309:21.0:40.0:27 340:377:309:21.0:40.0:27 360:395:308:21.0:40.0:27 400:432:307:21.0:40.0:27 450:478:307:21.0:40.0:27 500:524:306:21.0:40.0:27 550:572:306:21.0:40.0:27 600:620:305:21.0:40.0:27 650:668:305:21.0:40.0:27 700:716:304:21.0:40.0:27 800:814:303:21.0:40.0:30 900:910:302:21.0:40.0:30 1000:1008:302:21.0:40.0:30" },
+        };
+
         private const string Num = @"(\d+(?:\.\d+)?)";
 
         /// <summary>The DetailCraft profile for a Parametrus name, or null.</summary>
         public static DcProfile Find(string text)
         {
             var k = (text ?? "").Replace(" ", "").ToUpperInvariant().Replace('*', 'X').Replace(',', '.');
-            var alias = Regex.Match(k, @"^HE(\d+)([AB])$");
+            var alias = Regex.Match(k, @"^HE(\d+)([ABM])$");
             if (alias.Success) k = "HE" + alias.Groups[2].Value + alias.Groups[1].Value;      // HE300A -> HEA300
             if (Regex.IsMatch(k, @"^U\d+$")) k = "UPN" + k.Substring(1);
 
@@ -58,6 +68,19 @@ namespace Parametrus.DetailCraft
                     var f = row.Split(':');
                     // Parametrus (as Tekla) has the web of a U on the left, DetailCraft on the right
                     if (s.Key + f[0] == k) return new DcProfile(k, D(f[1]), D(f[2]), s.Key == "UPN" ? 180 : 0);
+                }
+                return null;
+            }
+            foreach (var s in CustomSeries)
+            {
+                if (!k.StartsWith(s.Key, StringComparison.Ordinal)) continue;
+                foreach (var row in s.Value.Split(' '))
+                {
+                    var f = row.Split(':');
+                    if (s.Key + f[0] != k) continue;
+                    var u = s.Key == "UPE";
+                    var sizes = $"d={f[1]}, bf={f[2]}, tw={f[3]}, tf={f[4]}" + (u ? "" : $", r={f[5]}");
+                    return new DcProfile(k, D(f[1]), D(f[2]), u ? 180 : 0, $"type {(u ? "C" : "I")}, {sizes}");
                 }
                 return null;
             }

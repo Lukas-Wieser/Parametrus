@@ -89,6 +89,15 @@ namespace Parametrus.DetailCraft
             catch (BridgeException ex) when (ex.Message.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) { throw new BridgeException(ex.Message + Hint); }
         }
 
+        private JsonNode Write(string tool, JsonObject args, DcProfile profile)
+        {
+            try { return Tool(tool, args); }
+            catch (BridgeException ex) when (profile.Custom != null && ex.Message.IndexOf(profile.Name, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                throw new BridgeException($"{ex.Message} DetailCraft has no {profile.Name}: add it there once as a custom profile named {profile.Name} ({profile.Custom}).");
+            }
+        }
+
         /// <summary>The member with this id as DetailCraft describes it (no change, no undo step), or null.</summary>
         private JsonNode Read(string id)
         {
@@ -100,7 +109,7 @@ namespace Parametrus.DetailCraft
         {
             var profileName = (string)a["profile"];
             var profile = DetailCraftProfiles.Find(profileName)
-                ?? throw new BridgeException($"Profile '{profileName}' is not available in DetailCraft (IPE, HEA, HEB, UPN, equal angles, CHS, SHS/RHS, PL).");
+                ?? throw new BridgeException($"Profile '{profileName}' is not available in DetailCraft (IPE, HEA, HEB, UPN, equal angles, CHS, SHS/RHS, PL; UPE and HEM as custom profiles).");
             DcPlacement p;
             try
             {
@@ -131,7 +140,7 @@ namespace Parametrus.DetailCraft
                     {
                         var set = (JsonObject)fields.DeepClone();
                         set["id"] = previous.Id;
-                        Tool("detail_member_set", set);
+                        Write("detail_member_set", set, profile);
                     }
                     return Answer(previous.Id, type, p, hash, (string)now["mark"], warning);
                 }
@@ -139,7 +148,7 @@ namespace Parametrus.DetailCraft
             }
             var add = (JsonObject)fields.DeepClone();
             add["type"] = type;
-            var made = Tool("detail_member_add", add);
+            var made = Write("detail_member_add", add, profile);
             return Answer((string)made["id"], type, p, hash, (string)made["mark"], warning);
         }
 
