@@ -46,6 +46,7 @@ namespace Parametrus.Editor.Avalonia
         {
             DesignData.EnsureLibraries();
             InitializeComponent();
+            ScreenFit.Attach(this);
 
             var solveWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
             solveWatch.Tick += (s, e) =>
@@ -142,9 +143,9 @@ namespace Parametrus.Editor.Avalonia
             foreach (var c in Parametrus.Core.Mcp.McpInstaller.Clients())
             {
                 var broken = Parametrus.Core.Mcp.McpInstaller.Broken(c);
-                if (broken != null) lines.Add($"{c.Name}: {broken}. Help > Connect AI agent > Update, then restart {c.Name}.");
+                if (broken != null) lines.Add($"{c.Name}: {broken}. AI agent > Connect AI agent > Update, then restart {c.Name}.");
                 else if (prepared.Launch.Found && Parametrus.Core.Mcp.McpInstaller.Status(c, prepared.Launch) == Parametrus.Core.Mcp.McpStatus.Outdated)
-                    lines.Add($"{c.Name}: starts another server than this Parametrus. Help > Connect AI agent > Update, then restart {c.Name}.");
+                    lines.Add($"{c.Name}: starts another server than this Parametrus. AI agent > Connect AI agent > Update, then restart {c.Name}.");
             }
             return lines.Count == 0 ? null : string.Join("\n", lines);
         }
@@ -455,16 +456,27 @@ namespace Parametrus.Editor.Avalonia
         /// <summary>YOLO mode is on for the open project; switching live access or direct model changes off wins over it.</summary>
         public bool IsYolo => _yolo.Of(ProjectKey).Count > 0 && McpInstallView.LiveAllowed && McpInstallView.ModelChanges != Parametrus.Core.Modeling.ModelChangeMode.Off;
 
-        private async void OnYolo(object sender, RoutedEventArgs e)
+        /// <summary>Menu "AI agent": what the agent may do in the model. YOLO belongs to this project, the other levels to all.</summary>
+        private async void OnModelLevel(object sender, RoutedEventArgs e)
         {
-            try { if (IsYolo) EndYolo(); else await StartYolo(); }
+            var level = (string)((MenuItem)sender).Tag;
+            try
+            {
+                if (level == "yolo") { if (!IsYolo) await StartYolo(); }
+                else
+                {
+                    // every other choice ends YOLO for this project for good, also "Off"
+                    AvaloniaEditor.WriteSetting(McpInstallView.ModelKey, level);
+                    EndYolo();
+                }
+            }
             catch (Exception ex) { await Info("YOLO mode", ex.Message); }
             finally { UpdateAgentPass(); }
         }
 
         private async Task StartYolo()
         {
-            if (!McpInstallView.LiveAllowed) { await Info("YOLO mode", "The agent may not work on the open project. Allow that first (Connect AI agent)."); return; }
+            if (!McpInstallView.LiveAllowed) { await Info("YOLO mode", "The agent may not work on the open project. Allow that first (menu AI agent)."); return; }
             var project = ProjectKey;
             var models = ModelActions.Hosts().Select(h => new Parametrus.Core.Modeling.YoloApproval { Project = project, Host = h.HostName, Model = h.ModelName() })
                 .Where(a => !string.IsNullOrEmpty(a.Model)).ToList();
@@ -482,8 +494,9 @@ namespace Parametrus.Editor.Avalonia
         private void EndYolo()
         {
             ModelActions.RevokeApproval();
+            bool was = _yolo.Of(ProjectKey).Count > 0;
             _yolo.Revoke(ProjectKey);
-            StatusText.Text = "YOLO mode is off: the AI agent asks again.";
+            if (was) StatusText.Text = "YOLO mode is off.";
         }
 
         private async void OnAgentPassClick(object sender, PointerReleasedEventArgs e)
@@ -504,7 +517,7 @@ namespace Parametrus.Editor.Avalonia
         {
             var yolo = IsYolo;
             var approval = ModelActions.Approval;
-            YoloItem.IsChecked = yolo;
+            SyncAgentItems();
             AgentPassText.IsVisible = yolo || approval != null;
             AgentPassText.Foreground = EditorTheme.Warning;
             if (yolo)
@@ -569,6 +582,37 @@ namespace Parametrus.Editor.Avalonia
             RecheckMcp();
         }
 
+        /// <summary>What the menu shows: the saved settings and, for this project, YOLO.</summary>
+        private void OnAgentMenuOpened(object sender, RoutedEventArgs e) => SyncAgentItems();
+        private void SyncAgentItems()
+        {
+            AgentLiveItem.IsChecked = McpInstallView.LiveAllowed;
+            AgentSolveItem.IsChecked = McpInstallView.LiveSolve;
+            AgentSolveItem.IsEnabled = McpInstallView.LiveAllowed;
+            var level = IsYolo ? ModelYoloItem
+                : McpInstallView.ModelChanges == Parametrus.Core.Modeling.ModelChangeMode.Off ? ModelOffItem
+                : McpInstallView.ModelChanges == Parametrus.Core.Modeling.ModelChangeMode.Direct ? ModelDirectItem : ModelAskItem;
+            level.IsChecked = true;
+            foreach (var item in new[] { ModelOffItem, ModelAskItem, ModelDirectItem, ModelYoloItem }) item.IsEnabled = McpInstallView.LiveAllowed;
+        }
+        private void OnAgentLive(object sender, RoutedEventArgs e)
+        {
+            AvaloniaEditor.WriteSetting(McpInstallView.LiveKey, McpInstallView.LiveAllowed ? "0" : "1");
+            SyncAgentItems();
+            UpdateAgentPass();
+        }
+        private void OnAgentSolve(object sender, RoutedEventArgs e)
+        {
+            AvaloniaEditor.WriteSetting(McpInstallView.LiveSolveKey, McpInstallView.LiveSolve ? "0" : "1");
+            SyncAgentItems();
+        }
+        private void OnAgentDocs(object sender, RoutedEventArgs e)
+        {
+            const string url = "https://github.com/Lukas-Wieser/Parametrus/blob/main/docs/AGENT-MCP.md";
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { StatusText.Text = url; }
+        }
+
         private void ShowShortcuts() => _ = Dialog("Shortcuts", new ShortcutsView(), "OK");
 
         private void OnKey(object sender, KeyEventArgs e)
@@ -629,7 +673,7 @@ namespace Parametrus.Editor.Avalonia
                 McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run(_mcpProblem == null ? "○ AI agent: not connected" : "⚠ AI agent: not connected (why?)") { Foreground = EditorTheme.TextDim });
                 ToolTip.SetTip(McpText, _mcpProblem ?? (_mcpTested
                     ? "The server starts. AI programs read their settings only at start: restart Claude Desktop, Claude Code ... completely."
-                    : "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (Help > Connect AI agent)."));
+                    : "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (AI agent > Connect AI agent)."));
                 return;
             }
             var name = sessions.Count == 1
@@ -638,7 +682,7 @@ namespace Parametrus.Editor.Avalonia
             McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("● AI agent: " + name) { Foreground = EditorTheme.PortOut });
             ToolTip.SetTip(McpText, string.Join("\n", sessions.Select(s =>
                 $"{(string.IsNullOrWhiteSpace(s.Client) ? "MCP client" : s.Client)} ({s.Mode}), folders: {string.Join("; ", s.Roots)}"))
-                + (_mcpProblem == null ? "" : "\n\n" + _mcpProblem) + "\n\nClick to open Help > Connect AI agent.");
+                + (_mcpProblem == null ? "" : "\n\n" + _mcpProblem) + "\n\nClick to open AI agent > Connect AI agent.");
         }
 
         private void OnHostTextClick(object sender, PointerReleasedEventArgs e)

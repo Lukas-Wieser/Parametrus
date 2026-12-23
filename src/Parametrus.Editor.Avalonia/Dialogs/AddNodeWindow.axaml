@@ -12,11 +12,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:Parametrus.Editor.Avalonia"
         x:Class="Parametrus.Editor.Avalonia.AddNodeWindow"
-        Title="Add node" SizeToContent="WidthAndHeight" CanResize="False"
+        Title="Add node" SizeToContent="Width" Height="414" CanResize="False"
         WindowStartupLocation="CenterOwner">
-  <StackPanel Margin="8" Spacing="6">
-    <TextBox x:Name="Search" Watermark="Search node…  (quick: -5, *2, &gt;10)" Width="380" />
-    <ListBox x:Name="Results" Height="360" Width="380">
+  <DockPanel Margin="8">
+    <TextBox x:Name="Search" DockPanel.Dock="Top" Margin="0,0,0,6" Watermark="Search node…  (quick: -5, *2, &gt;10)" Width="380" />
+    <ListBox x:Name="Results" Width="380">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="local:AddNodeEntry">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -26,5 +26,5 @@
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-  </StackPanel>
+  </DockPanel>
 </Window>

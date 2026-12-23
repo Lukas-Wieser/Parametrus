@@ -36,6 +36,7 @@ namespace Parametrus.Editor.Avalonia
             _def = def;
             DesignData.EnsureLibraries();
             InitializeComponent();
+            ScreenFit.Attach(this);
 
             // 3D preview and Info panel dock like in the main window (own layout)
             var preview3d = _preview3d = new PreviewView(_canvas);

@@ -6,15 +6,19 @@
   License, v. 2.0. If a copy of the MPL was not distributed with this
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
-<!-- Help > Connect AI agent (MCP): puts the Parametrus MCP server into the settings of Claude Desktop, Claude Code, Cursor, LM Studio ... -->
+<!-- AI agent > Connect AI agent (MCP): puts the Parametrus MCP server into the settings of Claude Desktop, Claude Code, Cursor, LM Studio ... -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Parametrus.Editor.Avalonia.McpInstallView">
   <StackPanel Width="640" Spacing="10">
     <TextBlock Classes="hint" TextWrapping="Wrap"
-               Text="An AI program (Claude Desktop, Claude Code, Cursor, LM Studio ...) can then read, check and change your graphs through the Parametrus MCP server. Parametrus itself sends nothing anywhere; what the AI program sends to its model is up to that program. Tekla, FreeCAD and Blender are only touched by the agent when you allow direct model changes below." />
+               Text="An AI program (Claude Desktop, Claude Code, Cursor, LM Studio ...) can then read, check and change your graphs through the Parametrus MCP server. Parametrus itself sends nothing anywhere; what the AI program sends to its model is up to that program." />
     <TextBlock x:Name="ServerText" TextWrapping="Wrap" />
 
+    <!-- only what is written into the settings of the AI program; what takes effect at once is in the menu "AI agent" -->
+    <TextBlock Text="Settings of the connection" FontWeight="SemiBold" Margin="0,6,0,0" />
+    <TextBlock Classes="hint" TextWrapping="Wrap"
+               Text="After changing one of these, click Update at the AI program below and restart that program. Parametrus itself needs no restart. Everything that takes effect at once (open project, solving, changes in Tekla, FreeCAD or Blender) is in the menu &quot;AI agent&quot;." />
     <TextBlock Text="Folders the agent may use (its .prmtrs files can be read and changed)" />
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
       <ListBox x:Name="RootList" MinHeight="60" MaxHeight="130" />
@@ -24,34 +28,20 @@
       </StackPanel>
     </Grid>
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-      <TextBlock Text="Changes by the agent" VerticalAlignment="Center" />
+      <TextBlock Text="Graph changes by the agent" VerticalAlignment="Center" />
       <ComboBox x:Name="ModeBox" Grid.Column="1" HorizontalAlignment="Stretch" SelectedIndex="0">
         <ComboBoxItem Content="Propose first, then write (recommended)" />
         <ComboBoxItem Content="Write directly (a version is saved first)" />
       </ComboBox>
     </Grid>
-    <CheckBox x:Name="LiveBox" IsChecked="True" Content="The agent may work on the project open in this editor (it sees unsaved changes; its changes can be undone with Ctrl+Z)" />
-    <CheckBox x:Name="LiveSolveBox" IsChecked="True" Margin="24,0,0,0" Content="Solve after a change by the agent (never when the graph writes to Tekla, FreeCAD or Blender: press F5 yourself)" />
-    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="24,0,0,0">
-      <TextBlock Text="Direct model changes" VerticalAlignment="Center" />
-      <ComboBox x:Name="ModelBox" Grid.Column="1" HorizontalAlignment="Stretch" SelectedIndex="0"
-                ToolTip.Tip="Quick single actions without a graph, e.g. 'set the selected beams to HEA240': the agent reads, selects and changes parts in the model open in Tekla, FreeCAD or Blender. Parts made by a graph stay locked. Each change is one undo step there.">
-        <ComboBoxItem Content="Off: the agent cannot see or change the model" />
-        <ComboBoxItem Content="On, you confirm here in the editor, once per request (recommended)" />
-        <ComboBoxItem Content="On, small changes at once; deleting and more than 20 parts with confirmation" />
-      </ComboBox>
-    </Grid>
-    <TextBlock Classes="hint" TextWrapping="Wrap" Margin="24,0,0,0"
-               Text="No questions at all for one project: menu item &quot;YOLO mode for this project&quot;. If the AI program itself asks before every call, set the Parametrus tools to &quot;Always allow&quot; there." />
-    <CheckBox x:Name="ReadOnlyBox" Content="Read only: the agent can look and check, but not change files" />
+    <CheckBox x:Name="ReadOnlyBox" Content="Read only: the agent can look and check, but change neither files nor the model" />
     <CheckBox x:Name="ScriptsBox" Content="Allow the agent to run graphs with script nodes (C#/Python code runs with your rights)" />
-
-    <CheckBox x:Name="AutoConnectBox" Content="Connect automatically on startup: when Parametrus starts, connect the AI programs found on this computer and fix entries whose server can no longer start (after an update or a move)" />
 
     <TextBlock Text="Connect to" FontWeight="SemiBold" Margin="0,6,0,0" />
     <StackPanel x:Name="ClientList" Spacing="4" />
     <TextBlock Classes="hint" TextWrapping="Wrap" FontWeight="SemiBold"
-               Text="Restart the AI program after connecting: Claude Desktop (quit it completely, also from the tray / menu bar, then start it again), and most other programs (Cursor, LM Studio, Windsurf, Claude Code sessions) read their MCP settings only at start. Only then Parametrus is connected; the status bar of the editor shows it." />
+               Text="Restart the AI program after Connect or Update: Claude Desktop (quit it completely, also from the tray / menu bar, then start it again), and most other programs (Cursor, LM Studio, Windsurf, Claude Code sessions) read their MCP settings only at start. The status bar of the editor shows when it is connected. If the program asks before every call, set the Parametrus tools to &quot;Always allow&quot; there." />
+    <CheckBox x:Name="AutoConnectBox" Content="Connect automatically on startup: when Parametrus starts, connect the AI programs found on this computer and fix entries whose server can no longer start (after an update or a move)" />
     <TextBlock x:Name="MessageText" TextWrapping="Wrap" />
 
     <Expander Header="Another program, or by hand">
