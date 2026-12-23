@@ -41,7 +41,7 @@ Parametrus.sln
 ├─ src/Parametrus.Bridge                   netstandard2.0  shared base for Python bridge hosts: TCP/JSON client, object tracking, node logic
 ├─ src/Parametrus.FreeCAD                  netstandard2.0  FreeCAD nodes (IDs/names only, logic from Parametrus.Bridge)
 ├─ src/Parametrus.Blender                  netstandard2.0  Blender nodes (IDs/names only, logic from Parametrus.Bridge)
-├─ src/Parametrus.DetailCraft              netstandard2.0  DetailCraft nodes (prototype): beam, column via CadCraft Studio
+├─ src/Parametrus.DetailCraft              netstandard2.0  DetailCraft nodes (prototype): members and plates via CadCraft Studio
 ├─ src/Parametrus.Editor                   net48 library   legacy WPF editor (no longer used by any launcher)
 ├─ src/Parametrus.Agent                    net8.0          agent tools: graph patch + diff, validate, outputs, version history (no UI)
 ├─ src/Parametrus.Mcp                      net8.0          parametrus-mcp: MCP server (stdio) on the agent tools (see docs/AGENT-MCP.md)
@@ -52,7 +52,7 @@ Parametrus.sln
 ├─ tests/Parametrus.Editor.Avalonia.Tests  net8.0          headless UI tests of the editor (Avalonia.Headless)
 ├─ tests/Parametrus.FreeCAD.Tests          net8.0          integration tests against a real FreeCAD (freecadcmd)
 ├─ tests/Parametrus.Blender.Tests          net8.0          integration tests against a real Blender (blender -b)
-├─ tests/Parametrus.DetailCraft.Tests      net8.0          against a stand-in for CadCraft Studio (+ one live test)
+├─ tests/Parametrus.DetailCraft.Tests      net8.0          against a stand-in for CadCraft Studio (+ live tests)
 ├─ tests/Parametrus.Cli.Tests              net8.0          node catalogue up to date, validator, all examples valid
 ├─ examples/                                          portal frame, beam from picked point, stair tower EXC2, host compatibility check
 ├─ examples/agents/                                   small commented examples of the file format
