@@ -192,6 +192,22 @@ namespace Parametrus.Core.Tests
         }
 
         [Fact]
+        public void Locate_skips_an_apphost_without_its_dll()
+        {
+            // a build copies exe and runtimeconfig of the referenced MCP project next to the editor, but not the dll
+            var app = Path.Combine(_home, "repo", "src", "Parametrus", "bin", "Debug", "net48");
+            var dev = Path.Combine(_home, "repo", "src", "Parametrus.Mcp", "bin", "Debug", "net8.0");
+            Directory.CreateDirectory(app);
+            Directory.CreateDirectory(dev);
+            File.WriteAllText(Path.Combine(app, "parametrus-mcp.exe"), "");
+            File.WriteAllText(Path.Combine(app, "parametrus-mcp.runtimeconfig.json"), "{}");
+            File.WriteAllText(Path.Combine(dev, "parametrus-mcp.dll"), "");
+            var l = McpInstaller.Locate(app, windows: true);
+            Assert.Equal("dotnet", l.Command);
+            Assert.Equal(Path.Combine(dev, "parametrus-mcp.dll"), l.Args.Single());
+        }
+
+        [Fact]
         public void Snippet_is_the_entry_for_clients_that_are_not_supported()
         {
             var s = McpInstaller.Snippet(Launch(), new McpSettings { Root = "/g" });
