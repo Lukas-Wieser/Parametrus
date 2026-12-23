@@ -101,21 +101,56 @@ namespace Parametrus.Editor.Avalonia
             Opened += (s, e) => { UpdateHostStatus(); _canvas.Focus(); _ = AutoCheckForUpdate(); AutoConnectAgents(); };
         }
 
-        /// <summary>Setting "connect automatically": connects the AI programs found here and repairs outdated entries (once per start, off the UI thread).</summary>
-        private void AutoConnectAgents()
+        /// <summary>Why AI agents cannot connect (null = nothing known), shown with the status bar entry.</summary>
+        private string _mcpProblem;
+        /// <summary>The server passed the start test in this session.</summary>
+        private bool _mcpTested;
+
+        /// <summary>
+        /// Once per start and off the UI thread, when AI programs are (to be) connected: tests the server, refreshes its copy
+        /// outside the build folder, connects the programs (setting "connect automatically") and notes what is wrong.
+        /// </summary>
+        private void AutoConnectAgents(bool connect = true)
         {
-            if (AvaloniaEditor.ScreenshotFile != null || AvaloniaEditor.ReadSetting(McpInstallView.AutoConnectKey) != "1") return;
+            if (AvaloniaEditor.ScreenshotFile != null) return;
+            bool auto = connect && AvaloniaEditor.ReadSetting(McpInstallView.AutoConnectKey) == "1";
+            var settings = McpInstallView.LoadSettings();
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
-                    var launch = Parametrus.Core.Mcp.McpInstaller.Locate(AppContext.BaseDirectory);
-                    var r = Parametrus.Core.Mcp.McpInstaller.AutoConnect(launch, McpInstallView.LoadSettings());
-                    if (r.Count > 0) Dispatcher.UIThread.Post(() => StatusText.Text = string.Join(" ", r.Select(x => x.Message)));
+                    if (!auto && !Parametrus.Core.Mcp.McpInstaller.AnyEntry()) return;
+                    var prepared = Parametrus.Core.Mcp.McpServerCopy.Prepare(Parametrus.Core.Mcp.McpInstaller.Locate(AppContext.BaseDirectory));
+                    var r = auto ? Parametrus.Core.Mcp.McpInstaller.AutoConnect(prepared.Launch, settings) : null;
+                    var problem = McpProblem(prepared);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        _mcpTested = prepared.Problem == null;
+                        _mcpProblem = problem;
+                        if (r != null && r.Count > 0) StatusText.Text = string.Join(" ", r.Select(x => x.Message));
+                        UpdateMcpStatus();
+                    });
                 }
                 catch (Exception) { /* never block the start */ }
             });
         }
+
+        private static string McpProblem(Parametrus.Core.Mcp.McpPrepared prepared)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            if (prepared.Problem != null) lines.Add("Server: " + prepared.Problem);
+            foreach (var c in Parametrus.Core.Mcp.McpInstaller.Clients())
+            {
+                var broken = Parametrus.Core.Mcp.McpInstaller.Broken(c);
+                if (broken != null) lines.Add($"{c.Name}: {broken}. Help > Connect AI agent > Update, then restart {c.Name}.");
+                else if (prepared.Launch.Found && Parametrus.Core.Mcp.McpInstaller.Status(c, prepared.Launch) == Parametrus.Core.Mcp.McpStatus.Outdated)
+                    lines.Add($"{c.Name}: starts another server than this Parametrus. Help > Connect AI agent > Update, then restart {c.Name}.");
+            }
+            return lines.Count == 0 ? null : string.Join("\n", lines);
+        }
+
+        /// <summary>After the connect dialog: the entries may have changed (no connecting here, the user may just have removed one).</summary>
+        private void RecheckMcp() => AutoConnectAgents(connect: false);
 
         private Parametrus.Core.Update.UpdateInfo _update;
 
@@ -414,7 +449,11 @@ namespace Parametrus.Editor.Avalonia
             return new Parametrus.Core.Mcp.LiveApplyResult { Ok = true, Note = note };
         }
 
-        private void OnConnectAgent(object sender, RoutedEventArgs e) => _ = Dialog("Connect AI agent (MCP)", new McpInstallView(), "Close");
+        private async void OnConnectAgent(object sender, RoutedEventArgs e)
+        {
+            await Dialog("Connect AI agent (MCP)", new McpInstallView(), "Close");
+            RecheckMcp();
+        }
 
         private void ShowShortcuts() => _ = Dialog("Shortcuts", new ShortcutsView(), "OK");
 
@@ -473,8 +512,10 @@ namespace Parametrus.Editor.Avalonia
             McpText.Inlines.Clear();
             if (sessions.Count == 0)
             {
-                McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("○ AI agent: not connected") { Foreground = EditorTheme.TextDim });
-                ToolTip.SetTip(McpText, "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (Help > Connect AI agent).");
+                McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run(_mcpProblem == null ? "○ AI agent: not connected" : "⚠ AI agent: not connected (why?)") { Foreground = EditorTheme.TextDim });
+                ToolTip.SetTip(McpText, _mcpProblem ?? (_mcpTested
+                    ? "The server starts. AI programs read their settings only at start: restart Claude Desktop, Claude Code ... completely."
+                    : "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (Help > Connect AI agent)."));
                 return;
             }
             var name = sessions.Count == 1
@@ -482,7 +523,8 @@ namespace Parametrus.Editor.Avalonia
                 : sessions.Count + " connected";
             McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("● AI agent: " + name) { Foreground = EditorTheme.PortOut });
             ToolTip.SetTip(McpText, string.Join("\n", sessions.Select(s =>
-                $"{(string.IsNullOrWhiteSpace(s.Client) ? "MCP client" : s.Client)} ({s.Mode}), folders: {string.Join("; ", s.Roots)}")) + "\n\nClick to open Help > Connect AI agent.");
+                $"{(string.IsNullOrWhiteSpace(s.Client) ? "MCP client" : s.Client)} ({s.Mode}), folders: {string.Join("; ", s.Roots)}"))
+                + (_mcpProblem == null ? "" : "\n\n" + _mcpProblem) + "\n\nClick to open Help > Connect AI agent.");
         }
 
         private void OnHostTextClick(object sender, PointerReleasedEventArgs e)

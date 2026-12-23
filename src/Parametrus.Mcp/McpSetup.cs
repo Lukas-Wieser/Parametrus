@@ -50,6 +50,15 @@ namespace Parametrus.Mcp
                 var self = Environment.ProcessPath;
                 if (self != null && Path.GetFileNameWithoutExtension(self).Equals("parametrus-mcp", StringComparison.OrdinalIgnoreCase)) launch.Command = self;
             }
+            // a build from source is tested and copied out of the build folder before anything points to it
+            if (cmd == "install" && launch.Found)
+            {
+                var prepared = McpServerCopy.Prepare(launch);
+                if (prepared.Problem != null) Console.Error.WriteLine(prepared.Problem);
+                if (!prepared.Launch.Found) return 1;
+                launch = prepared.Launch;
+            }
+            else launch = McpServerCopy.Expected(launch);
             var all = McpInstaller.Clients();
             if (cmd == "config")
             {

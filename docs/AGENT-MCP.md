@@ -24,6 +24,15 @@ agent panel (later phase) will use the same tools.
   Claude Code `~/.claude.json` (user scope), Cursor `~/.cursor/mcp.json`, LM Studio `~/.lmstudio/mcp.json`,
   Windsurf `~/.codeium/windsurf/mcp_config.json`.
 
+## Built from source
+
+"Connect AI agent" never points a client into the build folder. It starts the freshly built server once (handshake and one tool
+call) and only then copies it to `%LocalAppData%\Parametrus\mcp-server`; the clients start that copy. A failed or half-finished
+build or a branch switch leaves the last working copy in place. The editor refreshes the copy at each start (when a client is
+connected), so after changing the server: build, start the editor, restart the AI program. "Connect automatically" only repairs
+entries whose server can no longer start; to move an entry to the copy, use *Update* in the dialog. The status bar tooltip names
+the reason when the server cannot start.
+
 ## Start
 
 ```bash
