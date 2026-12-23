@@ -124,7 +124,7 @@ namespace Parametrus.Core.Modeling
         {
             var mode = Mode?.Invoke() ?? ModelChangeMode.Off;
             if (mode == ModelChangeMode.Off)
-                throw new ModelActionException("Direct model changes are switched off. The user can allow them in the editor: AI agent > Connect AI agent > Direct model changes. Do not work around this; changes can also be made through the graph.");
+                throw new ModelActionException("Direct model changes are switched off. The user can allow them in the editor, menu AI agent. Do not work around this; changes can also be made through the graph.");
             // also for reading: the solution holds the connection to the host, and in Tekla the work plane
             if (Busy?.Invoke() == true) throw new ModelActionException("The editor is solving the graph; try again when it has finished.");
             var host = PickHost(Str(request, "host"));

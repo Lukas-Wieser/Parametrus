@@ -89,7 +89,7 @@ contacted. Editing a graph (`graph_patch`) never solves at all.
 
 Baking a graph into Tekla, FreeCAD or Blender is deliberately **not** an agent tool: host nodes are switched off when the
 server solves, and creating the objects of a graph stays a button press by the user in the editor. Single changes of the model
-without a graph are possible when the user allows them (*Direct model changes*).
+without a graph are possible when the user allows them (menu *AI agent*).
 
 Patches that add or change script code (C#/Python nodes) come back with `script_warning` / `script_review_required`: the agent has to
 show the code to the user; scripts run with the user's rights inside Parametrus.
@@ -163,13 +163,14 @@ For quick single actions ("set the selected beams to HEA240", "delete these two 
 tools go through the running editor, which is connected to the host program: MCP client → `parametrus-mcp` → named pipe → editor →
 Tekla Open API, or the FreeCAD / Blender bridge. DetailCraft is not covered: CadCraft Studio has its own MCP server.
 
-**Setting** (*AI agent > Connect AI agent (MCP)…* > *Direct model changes*, needs live access):
+**Setting**: menu *AI agent*, part *In the model (Tekla, FreeCAD, Blender)*. It needs live access.
 
-| Choice | Meaning |
-|---|---|
-| Off (default) | The agent can neither read nor change the model. |
-| On, you confirm once per request | A dialog in the editor lists every change. *Allow this request* writes it and covers the follow-up calls (see below), *Only this change* writes just this one. No answer within 120 seconds, Esc or closing the dialog = discarded. |
-| On, small changes at once | Deleting anything and changes of more than 20 parts are still confirmed. |
+| Choice | Applies to | Meaning |
+|---|---|---|
+| Off (default) | all projects | The agent can neither read nor change the model. |
+| Ask me, once per request | all projects | A dialog in the editor lists every change. *Allow this request* writes it and covers the follow-up calls (see below), *Only this change* writes just this one. No answer within 120 seconds, Esc or closing the dialog = discarded. |
+| Small changes at once | all projects | Deleting anything and changes of more than 20 parts are still confirmed. |
+| YOLO: never ask | this project and model | See *Fewer questions*. |
 
 `--read-only` hides `model_preview`, `model_patch` and `model_delete`; reading and selecting follow the setting above.
 
@@ -204,12 +205,12 @@ that a call really belongs to the same request; the approval is limited instead:
 (changing and/or creating parts; parts created under it may be changed), 10 minutes, 500 parts. Deleting is always asked again.
 The status bar shows *Request allowed*; a click ends it.
 
-**YOLO mode** (menu item *AI agent > YOLO mode for this project…*): the agent changes the project and the model without questions, including deleting and large
+**YOLO mode** (menu *AI agent > YOLO: never ask, this project only…*): the agent changes the project and the model without questions, including deleting and large
 changes, and `graph_patch` needs no proposal for the open project.
 
 - Off by default; only the user can switch it on, in the editor. No tool of the agent does it.
 - Belongs to the project file together with the model that is open when it is switched on. With another model or project the editor asks as usual.
-- The status bar shows *YOLO mode*; one click switches it off. *Direct model changes: Off* and switching live access off win over it.
+- The status bar shows *YOLO mode*; one click switches it off, and so does choosing another level in the menu. Switching live access off wins over it.
 - Kept in `%AppData%\Parametrus\yolo.json`, not in the project file, so a project from somebody else cannot bring it along. It survives a restart
   when project and model are saved files; otherwise it ends with the editor.
 - Unchanged: parts made by a graph are locked, one undo step per call, the log (`allowed_by` = `dialog`, `request`, `direct` or `yolo`), new script code stays

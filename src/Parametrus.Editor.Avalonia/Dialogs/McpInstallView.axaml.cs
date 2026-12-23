@@ -27,7 +27,7 @@ namespace Parametrus.Editor.Avalonia
 
         /// <summary>Setting "mcp.model": direct model changes by an agent, "confirm" or "direct"; anything else = off (default).</summary>
         public const string ModelKey = "mcp.model";
-        private static readonly string[] ModelModes = { "off", "confirm", "direct" };       // order of ModelBox and of ModelChangeMode
+        private static readonly string[] ModelModes = { "off", "confirm", "direct" };       // order of ModelChangeMode
         public static Core.Modeling.ModelChangeMode ModelChanges =>
             (Core.Modeling.ModelChangeMode)Math.Max(0, Array.IndexOf(ModelModes, AvaloniaEditor.ReadSetting(ModelKey)));
 
@@ -63,8 +63,7 @@ namespace Parametrus.Editor.Avalonia
             RootList.ItemsSource = _roots;
             LiveBox.IsChecked = LiveAllowed;
             LiveSolveBox.IsChecked = LiveSolve;
-            ModelBox.SelectedIndex = (int)ModelChanges;
-            LiveSolveBox.IsEnabled = ModelBox.IsEnabled = LiveAllowed;
+            LiveSolveBox.IsEnabled = LiveAllowed;
             ModeBox.SelectedIndex = AvaloniaEditor.ReadSetting(ModeKey) == "direct" ? 1 : 0;
             ReadOnlyBox.IsChecked = AvaloniaEditor.ReadSetting(ReadOnlyKey) == "1";
             ScriptsBox.IsChecked = AvaloniaEditor.ReadSetting(ScriptsKey) == "1";
@@ -83,9 +82,8 @@ namespace Parametrus.Editor.Avalonia
                 }
             };
             _roots.CollectionChanged += (s, e) => Changed();
-            LiveBox.IsCheckedChanged += (s, e) => { LiveSolveBox.IsEnabled = ModelBox.IsEnabled = LiveBox.IsChecked == true; Changed(); };
+            LiveBox.IsCheckedChanged += (s, e) => { LiveSolveBox.IsEnabled = LiveBox.IsChecked == true; Changed(); };
             LiveSolveBox.IsCheckedChanged += (s, e) => Changed();
-            ModelBox.SelectionChanged += (s, e) => Changed();
             ModeBox.SelectionChanged += (s, e) => Changed();
             ReadOnlyBox.IsCheckedChanged += (s, e) => Changed();
             ScriptsBox.IsCheckedChanged += (s, e) => Changed();
@@ -119,7 +117,6 @@ namespace Parametrus.Editor.Avalonia
             AvaloniaEditor.WriteSetting(RootsKey, McpSettings.JoinRoots(s.Roots));
             AvaloniaEditor.WriteSetting(LiveKey, LiveBox.IsChecked == true ? "1" : "0");
             AvaloniaEditor.WriteSetting(LiveSolveKey, LiveSolveBox.IsChecked == true ? "1" : "0");
-            AvaloniaEditor.WriteSetting(ModelKey, ModelModes[Math.Max(0, ModelBox.SelectedIndex)]);
             AvaloniaEditor.WriteSetting(ModeKey, s.ApplyMode);
             AvaloniaEditor.WriteSetting(ReadOnlyKey, s.ReadOnly ? "1" : "0");
             AvaloniaEditor.WriteSetting(ScriptsKey, s.AllowScripts ? "1" : "0");

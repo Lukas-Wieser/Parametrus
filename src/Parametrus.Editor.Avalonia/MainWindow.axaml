@@ -114,11 +114,18 @@
 
       <MenuItem Header="_AI agent" SubmenuOpened="OnAgentMenuOpened">
         <MenuItem Header="_Connect AI agent (MCP)…" Click="OnConnectAgent" />
-        <MenuItem x:Name="YoloItem" Header="_YOLO mode for this project…" ToggleType="CheckBox" Click="OnYolo"
-                  ToolTip.Tip="Allow once, then the agent changes this project and the model open with it without questions, deleting included." />
         <Separator />
         <MenuItem x:Name="AgentLiveItem" Header="Agent may work on the _open project" ToggleType="CheckBox" Click="OnAgentLive" />
         <MenuItem x:Name="AgentSolveItem" Header="_Solve after a change by the agent" ToggleType="CheckBox" Click="OnAgentSolve" />
+        <Separator />
+        <!-- the one place for what the agent may do in the model: off / ask / small changes (all projects), YOLO (this project) -->
+        <MenuItem Header="In the model (Tekla, FreeCAD, Blender):" IsEnabled="False" />
+        <MenuItem x:Name="ModelOffItem" Header="O_ff: the agent cannot see or change it" Tag="off" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel" />
+        <MenuItem x:Name="ModelAskItem" Header="_Ask me, once per request (recommended)" Tag="confirm" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel" />
+        <MenuItem x:Name="ModelDirectItem" Header="S_mall changes at once" Tag="direct" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel"
+                  ToolTip.Tip="Deleting anything and changes of more than 20 parts are still confirmed." />
+        <MenuItem x:Name="ModelYoloItem" Header="_YOLO: never ask, this project only…" Tag="yolo" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel"
+                  ToolTip.Tip="For this project and the model open with it: everything without questions, deleting included, also changes to the open graph." />
         <Separator />
         <MenuItem Header="_Documentation" Click="OnAgentDocs" />
       </MenuItem>

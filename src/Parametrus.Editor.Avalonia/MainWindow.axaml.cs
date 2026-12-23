@@ -456,9 +456,20 @@ namespace Parametrus.Editor.Avalonia
         /// <summary>YOLO mode is on for the open project; switching live access or direct model changes off wins over it.</summary>
         public bool IsYolo => _yolo.Of(ProjectKey).Count > 0 && McpInstallView.LiveAllowed && McpInstallView.ModelChanges != Parametrus.Core.Modeling.ModelChangeMode.Off;
 
-        private async void OnYolo(object sender, RoutedEventArgs e)
+        /// <summary>Menu "AI agent": what the agent may do in the model. YOLO belongs to this project, the other levels to all.</summary>
+        private async void OnModelLevel(object sender, RoutedEventArgs e)
         {
-            try { if (IsYolo) EndYolo(); else await StartYolo(); }
+            var level = (string)((MenuItem)sender).Tag;
+            try
+            {
+                if (level == "yolo") { if (!IsYolo) await StartYolo(); }
+                else
+                {
+                    // every other choice ends YOLO for this project for good, also "Off"
+                    AvaloniaEditor.WriteSetting(McpInstallView.ModelKey, level);
+                    EndYolo();
+                }
+            }
             catch (Exception ex) { await Info("YOLO mode", ex.Message); }
             finally { UpdateAgentPass(); }
         }
@@ -483,8 +494,9 @@ namespace Parametrus.Editor.Avalonia
         private void EndYolo()
         {
             ModelActions.RevokeApproval();
+            bool was = _yolo.Of(ProjectKey).Count > 0;
             _yolo.Revoke(ProjectKey);
-            StatusText.Text = "YOLO mode is off: the AI agent asks again.";
+            if (was) StatusText.Text = "YOLO mode is off.";
         }
 
         private async void OnAgentPassClick(object sender, PointerReleasedEventArgs e)
@@ -505,7 +517,7 @@ namespace Parametrus.Editor.Avalonia
         {
             var yolo = IsYolo;
             var approval = ModelActions.Approval;
-            YoloItem.IsChecked = yolo;
+            SyncAgentItems();
             AgentPassText.IsVisible = yolo || approval != null;
             AgentPassText.Foreground = EditorTheme.Warning;
             if (yolo)
@@ -570,13 +582,18 @@ namespace Parametrus.Editor.Avalonia
             RecheckMcp();
         }
 
-        /// <summary>The two settings of the connect dialog that are worth a quick switch (saved settings, default on).</summary>
+        /// <summary>What the menu shows: the saved settings and, for this project, YOLO.</summary>
         private void OnAgentMenuOpened(object sender, RoutedEventArgs e) => SyncAgentItems();
         private void SyncAgentItems()
         {
             AgentLiveItem.IsChecked = McpInstallView.LiveAllowed;
             AgentSolveItem.IsChecked = McpInstallView.LiveSolve;
             AgentSolveItem.IsEnabled = McpInstallView.LiveAllowed;
+            var level = IsYolo ? ModelYoloItem
+                : McpInstallView.ModelChanges == Parametrus.Core.Modeling.ModelChangeMode.Off ? ModelOffItem
+                : McpInstallView.ModelChanges == Parametrus.Core.Modeling.ModelChangeMode.Direct ? ModelDirectItem : ModelAskItem;
+            level.IsChecked = true;
+            foreach (var item in new[] { ModelOffItem, ModelAskItem, ModelDirectItem, ModelYoloItem }) item.IsEnabled = McpInstallView.LiveAllowed;
         }
         private void OnAgentLive(object sender, RoutedEventArgs e)
         {
