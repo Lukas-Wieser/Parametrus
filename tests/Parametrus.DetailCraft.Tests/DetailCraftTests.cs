@@ -37,6 +37,9 @@ namespace Parametrus.DetailCraft.Tests
         public string ConnectFile { get; } = Path.Combine(Path.GetTempPath(), "parametrus-dc-" + Guid.NewGuid().ToString("N") + ".json");
         private int _next;
         public readonly HashSet<string> Unknown = new HashSet<string>();
+        /// <summary>The permission "Press buttons and take pictures of the window".</summary>
+        public bool Window;
+        private string _thickness, _points;
 
         public FakeStudio()
         {
@@ -62,6 +65,8 @@ namespace Parametrus.DetailCraft.Tests
                 if (c.Request.Headers["Authorization"] != "Bearer " + Token) { c.Response.StatusCode = 401; answer = new JsonObject(); }
                 else if (method == "initialize") { c.Response.Headers["Mcp-Session-Id"] = Session; answer = new JsonObject { ["result"] = new JsonObject() }; }
                 else if (c.Request.Headers["Mcp-Session-Id"] != Session) { c.Response.StatusCode = 404; answer = new JsonObject { ["error"] = new JsonObject { ["message"] = "This session has ended" } }; }
+                else if (method == "tools/list") answer = new JsonObject { ["result"] = new JsonObject { ["tools"] = new JsonArray((Window ? new[] { "detail_member_add", "detail_ui_run" } : new[] { "detail_member_add" })
+                    .Select(t => (JsonNode)new JsonObject { ["name"] = t }).ToArray()) } };
                 else answer = new JsonObject { ["result"] = Tool((string)req["params"]["name"], (JsonObject)req["params"]["arguments"]) };
                 var bytes = Encoding.UTF8.GetBytes(answer.ToJsonString());
                 c.Response.ContentType = "application/json";
@@ -91,6 +96,35 @@ namespace Parametrus.DetailCraft.Tests
                     if (!preview) foreach (var kv in a) if (kv.Key != "id") m[kv.Key] = kv.Value.DeepClone();
                     var d = new JsonObject { ["id"] = key, ["mark"] = "b" + key.Substring(1), ["type"] = m["type"].DeepClone(), ["profile"] = m["profile"].DeepClone(), ["start"] = m["start"].DeepClone(), ["end"] = m["end"].DeepClone() };
                     return Ok(preview ? new JsonObject { ["preview"] = true, ["would"] = d } : d);
+                case "detail_parts_list":
+                    var ids = Members.Where(x => (string)x.Value["type"] == "plate").Select(x => (JsonNode)x.Key).ToArray();
+                    return Ok(new JsonObject { ["parts"] = new JsonArray(new JsonObject { ["ids"] = new JsonArray(ids) }) });
+                case "detail_ui_run":
+                    if (!Window) return Fail("Switched off.");
+                    return Ok(new JsonObject());
+                case "detail_ui_type":
+                    if ((string)a["id"] == "#dc-shape-t") _thickness = (string)a["text"];
+                    if ((string)a["id"] == "#dc-shape-type") _points = (string)a["text"];
+                    return Ok(new JsonObject());
+                case "detail_ui_list":
+                    return Ok(new JsonObject
+                    {
+                        ["controls"] = new JsonArray(new[] { "#dc-shape-t", "#dc-shape-plane", "#dc-shape-step", "button:Platte erzeugen", "button:Remove last point", "#dc-shape-type", "button:Punkte" }
+                            .Select(c => (JsonNode)new JsonObject { ["id"] = c }).ToArray()),
+                    });
+                case "detail_ui_press":
+                    if ((string)a["id"] == "button:Platte erzeugen")
+                    {
+                        // the drawn plate lies on the level, its line along X through the middle of the outline's box
+                        var pts = _points.Split(';').Select(x => x.Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray()).ToList();
+                        double x0 = pts.Min(x => x[0]), x1 = pts.Max(x => x[0]), y0 = pts.Min(x => x[1]), y1 = pts.Max(x => x[1]);
+                        Members["m" + ++_next] = new JsonObject
+                        {
+                            ["type"] = "plate", ["profile"] = "PL" + _thickness + "x" + (y1 - y0).ToString(CultureInfo.InvariantCulture),
+                            ["start"] = new JsonArray(x0, (y0 + y1) / 2, 0.0), ["end"] = new JsonArray(x1, (y0 + y1) / 2, 0.0),
+                        };
+                    }
+                    return Ok(new JsonObject());
                 case "detail_member_delete":
                     foreach (var i in (JsonArray)a["ids"]) Members.Remove((string)i);
                     return Ok(new JsonObject());
@@ -123,6 +157,9 @@ namespace Parametrus.DetailCraft.Tests
 
         private static void Set(Node n, string input, object value) => n.Inputs.First(i => i.Name == input).PersistentData = DataTree.FromItem(value);
         private static string Messages(Node n) => string.Join(" | ", n.Messages.Select(m => m.ToString()));
+
+        private static List<(DcProfile Profile, DcPlacement Placement)> Of(Point3[] points, string thickness, string depth = "MIDDLE") =>
+            DetailCraftPlates.Rectangles(DetailCraftPlates.Shape(points, thickness, depth));
 
         private static (NodeGraph, Node) BeamGraph()
         {
@@ -269,7 +306,7 @@ namespace Parametrus.DetailCraft.Tests
         }
 
         [Fact]
-        public void Plate_RectangleIsOneMember_NotchedOutlineSeveral_SlantedShapesAreRefused()
+        public void Plate_WithoutWindowControl_RectangleIsOneMember_NotchedSeveral_SlantedRefused()
         {
             var g = new NodeGraph();
             var n = g.Add(new DcPlateNode());
@@ -296,16 +333,52 @@ namespace Parametrus.DetailCraft.Tests
         }
 
         [Fact]
+        public void Plate_WithWindowControl_IsDrawnOnceThenMoved()
+        {
+            _studio.Window = true;
+            var g = new NodeGraph();
+            var n = g.Add(new DcPlateNode());
+            void Outline(double z, params double[] xy) => n.Inputs.First(i => i.Name == "Outline").PersistentData =
+                DataTree.FromList(Enumerable.Range(0, xy.Length / 2).Select(i => (object)new Point3(xy[2 * i], xy[2 * i + 1], z)).ToList());
+            double[] Line(string end) => ((JsonArray)_studio.Members.Single().Value[end]).Select(v => (double)v).ToArray();
+
+            Outline(1000, 500, 0, 1500, 0, 1200, 300, 500, 300);                  // gusset
+            g.Solve();
+            var m = Assert.Single(_studio.Members);
+            Assert.Equal("PL20x300", (string)m.Value["profile"]);
+            Assert.Equal(new[] { 500.0, 150, 1000 }, Line("start"));
+            Assert.Equal(new[] { 1500.0, 150, 1000 }, Line("end"));
+            Assert.Equal(0.0, (double)m.Value["rotation"]);
+
+            var drawn = _studio.Calls.Count(c => c == "detail_ui_press");
+            Solve(g, n);
+            Outline(2000, 500, 0, 1500, 0, 1200, 300, 500, 300);                  // the same shape, higher up
+            Solve(g, n);
+            Assert.Equal(m.Key, Assert.Single(_studio.Members).Key);
+            Assert.Equal(new[] { 500.0, 150, 2000 }, Line("start"));
+            Assert.Equal(drawn, _studio.Calls.Count(c => c == "detail_ui_press"));
+
+            Outline(2000, 500, 0, 1500, 0, 1100, 300, 500, 300);                  // another shape: drawn anew
+            Solve(g, n);
+            Assert.NotEqual(m.Key, Assert.Single(_studio.Members).Key);
+
+            Outline(2000, 0, 0, 1000, 0, 1000, 300, 0, 300);                      // a rectangle needs no drawing
+            Solve(g, n);
+            Assert.Equal("b" + _studio.Members.Single().Key.Substring(1), n.Outputs[0].Data.AllData().Single().ToString().Split('\'')[1]);
+            Assert.DoesNotContain("left as it is", Messages(n));
+        }
+
+        [Fact]
         public void Plates_CoverTheOutline_AlsoInclined()
         {
-            var parts = DetailCraftPlates.Of(new[] { new Point3(0, 0, 0), new Point3(2000, 0, 1500), new Point3(2000, 200, 1500), new Point3(0, 200, 0) }, "PL10*200", "FRONT");
+            var parts = Of(new[] { new Point3(0, 0, 0), new Point3(2000, 0, 1500), new Point3(2000, 200, 1500), new Point3(0, 200, 0) }, "PL10*200", "FRONT");
             var (profile, p) = Assert.Single(parts);
             Assert.Equal("PL10x200", profile.Name);
             Assert.Equal(2500, (p.End - p.Start).Length, 2);
             Assert.True(p.Start.Z > 0 && p.Start.X < 0);                            // FRONT: half the thickness along the upward normal
 
             // a U shape (as a notched landing): the plate areas add up to the outline's
-            var u = DetailCraftPlates.Of(new[] { new Point3(0, 0, 0), new Point3(3000, 0, 0), new Point3(3000, 1000, 0), new Point3(2000, 1000, 0),
+            var u = Of(new[] { new Point3(0, 0, 0), new Point3(3000, 0, 0), new Point3(3000, 1000, 0), new Point3(2000, 1000, 0),
                 new Point3(2000, 400, 0), new Point3(1000, 400, 0), new Point3(1000, 1000, 0), new Point3(0, 1000, 0) }, "PL5");
             Assert.Equal(3, u.Count);
             Assert.Equal(2400000, u.Sum(x => (x.Placement.End - x.Placement.Start).Length * x.Profile.B), 0);
@@ -360,6 +433,87 @@ namespace Parametrus.DetailCraft.Tests
                     Assert.True(p != null && p.H == h && p.B == b, series + size);
                 }
             }
+        }
+
+        /// <summary>
+        /// Needs CADCRAFT_CONNECT_FILE with "Press buttons" allowed too. Reads the corners back from DetailCraft's window and
+        /// compares them in space with the points given to the node.
+        /// </summary>
+        [Fact]
+        public void Live_OutlinePlates()
+        {
+            var file = Environment.GetEnvironmentVariable("CADCRAFT_CONNECT_FILE");
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) return;
+            Use(file);
+            var studio = new StudioClient(file);
+            if (!studio.HasTool("detail_ui_run")) return;
+
+            Point3[] In(Point3 o, Vector3 a, Vector3 b, params double[] xy) =>
+                Enumerable.Range(0, xy.Length / 2).Select(i => o + a * xy[2 * i] + b * xy[2 * i + 1]).ToArray();
+            var x = new Vector3(1, 0, 0); var y = new Vector3(0, 1, 0); var z = new Vector3(0, 0, 1);
+            var skewA = new Vector3(0.709406, 0.409576, 0.573576); var skewB = new Vector3(-0.5, 0.866025, 0);
+            var shapes = new[]
+            {
+                In(new Point3(5000, 3000, 1500), skewA, skewB, 0, 0, 900, 0, 900, 200, 650, 450, 250, 450, 0, 200),     // skew gusset
+                In(new Point3(8000, 100, 500), y, z, 0, 0, 250, 0, 600, 350, 600, 500, 0, 500),                         // upright, facing x
+                In(new Point3(9000, 3000, 0), x, z, 300, 0, 500, 0, 800, 400, 0, 400),                                  // longest edge on top
+                In(new Point3(0, 9000, 3000), x, y, 0, 0, 1200, 0, 1200, 900, 800, 900, 800, 400, 0, 400),              // notched landing
+                In(new Point3(3000, 9000, 0), y, x, 0, 0, 700, 100, 200, 650),                                          // triangle, listed clockwise
+            };
+
+            var g = new NodeGraph();
+            var nodes = shapes.Select(pts =>
+            {
+                var n = g.Add(new DcPlateNode());
+                n.Inputs.First(i => i.Name == "Outline").PersistentData = DataTree.FromList(pts.Cast<object>().ToList());
+                return (Node)n;
+            }).ToList();
+            g.Solve();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                Assert.True(nodes[i].Outputs[0].Data.DataCount == 1, Messages(nodes[i]));
+                SameCorners(studio, ((DcMember)nodes[i].Outputs[0].Data.AllData().Single()).Id, shapes[i]);
+            }
+
+            // moved: the same member, in its new place
+            var id = ((DcMember)nodes[0].Outputs[0].Data.AllData().Single()).Id;
+            var turned = In(new Point3(2000, -2000, 0), y, z, 0, 0, 900, 0, 900, 200, 650, 450, 250, 450, 0, 200);
+            nodes[0].Inputs.First(i => i.Name == "Outline").PersistentData = DataTree.FromList(turned.Cast<object>().ToList());
+            Solve(g, nodes[0]);
+            Assert.DoesNotContain("left as it is", Messages(nodes[0]));
+            Assert.Equal(id, ((DcMember)nodes[0].Outputs[0].Data.AllData().Single()).Id);
+            SameCorners(studio, id, turned);
+
+            foreach (var n in nodes)
+            {
+                ((INodeCommands)n).GetCommands().First(c => c.Name.StartsWith("Delete created")).Execute();
+                Assert.Null(DetailCraftContext.Connection.LastError);
+            }
+        }
+
+        private static void SameCorners(StudioClient studio, string id, Point3[] expected)
+        {
+            studio.CallTool("detail_selection_set", new JsonObject { ["refs"] = new JsonArray(new JsonObject { ["kind"] = "member", ["id"] = id }), ["mode"] = "replace" });
+            var controls = ((JsonArray)studio.CallTool("detail_ui_list", new JsonObject { ["limit"] = 300 })["controls"]).ToList();
+            double V(string control) => double.Parse((string)controls.First(c => (string)c["id"] == control)["value"], CultureInfo.InvariantCulture);
+            var rotation = double.Parse((string)controls.First(c => (string)c["label"] == "Rotation (°)")["value"], CultureInfo.InvariantCulture);
+            var start = new Point3(V("#dc-start0"), V("#dc-start1"), V("#dc-start2"));
+            var end = new Point3(V("#dc-end0"), V("#dc-end1"), V("#dc-end2"));
+            var corners = new List<(double x, double y)>();
+            for (int i = 1; controls.Any(c => (string)c["id"] == $"#dc-pt-{i}x"); i++) corners.Add((V($"#dc-pt-{i}x"), V($"#dc-pt-{i}y")));
+
+            // DetailCraft's frame (geom.js): v up (or X for an upright member), u = v × x, turned about x
+            var d = end - start; var ax = d * (1.0 / d.Length);
+            var v = Math.Abs(ax.Z) > 0.999999 ? new Vector3(1, 0, 0) : new Vector3(-ax.X * ax.Z, -ax.Y * ax.Z, 1 - ax.Z * ax.Z);
+            v = v * (1.0 / v.Length);
+            var u = new Vector3(v.Y * ax.Z - v.Z * ax.Y, v.Z * ax.X - v.X * ax.Z, v.X * ax.Y - v.Y * ax.X);
+            var across = u * Math.Cos(rotation * Math.PI / 180) + v * Math.Sin(rotation * Math.PI / 180);
+            var width = corners.Max(c => c.y);
+            var world = corners.Select(c => start + ax * c.x + across * (c.y - width / 2)).ToList();
+
+            Assert.Equal(expected.Length, world.Count);
+            foreach (var p in expected)
+                Assert.True(world.Min(q => (q - p).Length) < 1, $"{id}: no corner at {p.X:0},{p.Y:0},{p.Z:0}; DetailCraft has " + string.Join("  ", world.Select(q => $"{q.X:0},{q.Y:0},{q.Z:0}")));
         }
 
         /// <summary>Only when CadCraft Studio runs with DetailCraft open and editing allowed (CADCRAFT_CONNECT_FILE).</summary>

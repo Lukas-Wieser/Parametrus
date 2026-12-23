@@ -1109,7 +1109,7 @@
       "name": "Contour Plate",
       "category": "DetailCraft",
       "subcategory": "Structure",
-      "description": "Creates/updates flat plates: rectangles, or right-angled outlines split into rectangles (DetailCraft's assistant interface takes no outlines).",
+      "description": "Creates/updates flat plates of any outline. Other than rectangles this needs DetailCraft's assistant switch \"Press buttons and take pictures of the window\"; without it right-angled outlines are split into rectangles.",
       "keywords": "part plate sheet outline create",
       "host": "detailcraft",
       "hidden": true,

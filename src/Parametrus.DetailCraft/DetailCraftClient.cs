@@ -59,9 +59,9 @@ namespace Parametrus.DetailCraft
 
     /// <summary>
     /// Speaks the bridge commands of the shared bake nodes (beam, column, delete) and turns them into DetailCraft's
-    /// member tools (a poly beam is one beam per segment, a contour plate one or more flat plates). Every change is one undo step in DetailCraft.
+    /// member tools (a poly beam is one beam per segment; for contour plates see <see cref="DetailCraftPlates"/>).
     /// </summary>
-    public sealed class DetailCraftClient : BridgeClient
+    public sealed partial class DetailCraftClient : BridgeClient
     {
         private const string Hint = " Open DetailCraft in CadCraft Studio and switch on Settings > DetailCraft > Assistants > \"Let AI assistants and scripts use DetailCraft\" with \"Edit\".";
 
@@ -138,23 +138,6 @@ namespace Parametrus.DetailCraft
             return answer;
         }
 
-        /// <summary>A rectangle is one plate member, a right-angled outline several (see <see cref="DetailCraftPlates"/>).</summary>
-        private JsonNode Plate(JsonObject a)
-        {
-            List<(DcProfile, DcPlacement)> parts;
-            try
-            {
-                parts = DetailCraftPlates.Of((a["points"] as JsonArray ?? new JsonArray()).Select(P).ToList(), (string)a["profile"],
-                    (string)a["depth"], D(a["depth_offset"]));
-            }
-            catch (ArgumentException ex) { throw new BridgeException(ex.Message); }
-
-            var answer = Many("plate", "plate", a, parts);
-            if ((a["chamfers"] as JsonArray)?.Any(c => D(c) > 0) == true)
-                answer["warning"] = ((string)answer["warning"] + " Plate chamfers are not applied in DetailCraft.").Trim();
-            return answer;
-        }
-
         /// <summary>One node object made of several members: the key is the keys of all of them.</summary>
         private JsonObject Many(string memberType, string objectType, JsonObject a, List<(DcProfile Profile, DcPlacement Placement)> parts)
         {
@@ -205,6 +188,12 @@ namespace Parametrus.DetailCraft
 
             var warning = "";
             var previous = DcKey.Parse(previousKey);
+            if (previous != null && IsOutline(previous))
+            {
+                // a drawn outline cannot be turned into a line and profile: take it away first
+                Delete(new JsonObject { ["names"] = new JsonArray(previousKey) });
+                previous = null;
+            }
             if (previous != null)
             {
                 var now = Read(previous.Id);

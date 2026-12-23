@@ -14,17 +14,37 @@ using Parametrus.Core.Geometry;
 
 namespace Parametrus.DetailCraft
 {
+    /// <summary>A contour plate in its own plane: points (a, b) from the first point, x = a along the first edge.</summary>
+    public sealed class DcPlateShape
+    {
+        internal DcPlateShape(double thickness, Point3 origin, Vector3 a, Vector3 b, Vector3 n, List<(double a, double b)> points)
+        {
+            Thickness = thickness; Origin = origin; A = a; B = b; N = n; Points = points;
+        }
+
+        public double Thickness { get; }
+        public Point3 Origin { get; }
+        public Vector3 A { get; }
+        public Vector3 B { get; }
+        /// <summary>A × B, the direction of the thickness.</summary>
+        public Vector3 N { get; }
+        public IReadOnlyList<(double a, double b)> Points { get; }
+
+        /// <summary>The point in space for plane coordinates (a, b), in the plate's middle plane.</summary>
+        public Point3 At(double a, double b) => Origin + A * a + B * b;
+    }
+
     /// <summary>
-    /// A contour plate as DetailCraft flat plate members. Its assistant interface takes a plate only as a line with
-    /// "PL{t}x{w}" (no outline), so a rectangle is one member and a right-angled outline (notches) is split into several.
-    /// Other shapes are not possible.
+    /// A contour plate for DetailCraft. Its assistant tools take a plate only as a line with "PL{t}x{w}", so a rectangle
+    /// is one member. Any other outline is drawn with DetailCraft's own "Plate by outline" command where the assistant may
+    /// press buttons; without that, a right-angled outline is split into several rectangles.
     /// </summary>
     public static class DetailCraftPlates
     {
         private const double Tolerance = 0.5;   // mm
 
-        public static List<(DcProfile Profile, DcPlacement Placement)> Of(IReadOnlyList<Point3> outline, string thickness,
-            string depth = "MIDDLE", double depthOffset = 0)
+        /// <summary>The plate flattened into its own plane. Throws when the points make no plate.</summary>
+        public static DcPlateShape Shape(IReadOnlyList<Point3> outline, string thickness, string depth = "MIDDLE", double depthOffset = 0)
         {
             var m = Regex.Match((thickness ?? "").Replace(" ", "").ToUpperInvariant().Replace(',', '.'), @"^(?:PLT|PL)?(\d+(?:\.\d+)?)");
             if (!m.Success) throw new ArgumentException($"'{thickness}' is not a plate thickness (e.g. PL20).");
@@ -53,31 +73,37 @@ namespace Parametrus.DetailCraft
             var e2 = new Vector3(n.Y * e1.Z - n.Z * e1.Y, n.Z * e1.X - n.X * e1.Z, n.X * e1.Y - n.Y * e1.X);
             var flat = pts.Select(p => p - pts[0]).Select(d => (a: Dot(d, e1), b: Dot(d, e2), off: Dot(d, n))).ToList();
             if (flat.Any(f => Math.Abs(f.off) > Tolerance)) throw new ArgumentException("The plate points are not in one plane.");
-            for (int i = 0; i < flat.Count; i++)
-            {
-                var (p, q) = (flat[i], flat[(i + 1) % flat.Count]);
-                if (Math.Abs(p.a - q.a) > Tolerance && Math.Abs(p.b - q.b) > Tolerance)
-                    throw new ArgumentException("Plate outlines are not possible through the assistant interface: only rectangles and right-angled outlines can be built.");
-            }
-
-            // strips along e1 or along e2, whichever needs fewer plates
-            var along = Strips(flat.Select(f => (f.a, f.b)).ToList());
-            var across = Strips(flat.Select(f => (f.b, f.a)).ToList()).Select(r => (a0: r.b0, a1: r.b1, b0: r.a0, b1: r.a1)).ToList();
-            var rects = across.Count < along.Count ? across : along;
 
             var dp = (depth ?? "MIDDLE").ToUpperInvariant();
             var shift = (dp == "FRONT" ? t / 2 : dp == "BEHIND" ? -t / 2 : 0) + depthOffset;
+            return new DcPlateShape(t, pts[0] + n * shift, e1, e2, n, flat.Select(f => (f.a, f.b)).ToList());
+        }
+
+        /// <summary>The plate as flat plate members: one for a rectangle, strips for a right-angled outline, null for any other.</summary>
+        public static List<(DcProfile Profile, DcPlacement Placement)> Rectangles(DcPlateShape shape)
+        {
+            var flat = shape.Points;
+            for (int i = 0; i < flat.Count; i++)
+            {
+                var (p, q) = (flat[i], flat[(i + 1) % flat.Count]);
+                if (Math.Abs(p.a - q.a) > Tolerance && Math.Abs(p.b - q.b) > Tolerance) return null;
+            }
+
+            // strips along the first edge or across it, whichever needs fewer plates
+            var along = Strips(flat.ToList());
+            var across = Strips(flat.Select(f => (f.b, f.a)).ToList()).Select(r => (a0: r.b0, a1: r.b1, b0: r.a0, b1: r.a1)).ToList();
+            var rects = across.Count < along.Count ? across : along;
+
             var res = new List<(DcProfile, DcPlacement)>();
             foreach (var r in rects)
             {
                 double la = r.a1 - r.a0, lb = r.b1 - r.b0, ma = (r.a0 + r.a1) / 2, mb = (r.b0 + r.b1) / 2;
                 bool alongA = la >= lb;
-                Point3 At(double a, double b) => pts[0] + e1 * a + e2 * b + n * shift;
-                var start = alongA ? At(r.a0, mb) : At(ma, r.b0);
-                var end = alongA ? At(r.a1, mb) : At(ma, r.b1);
+                var start = alongA ? shape.At(r.a0, mb) : shape.At(ma, r.b0);
+                var end = alongA ? shape.At(r.a1, mb) : shape.At(ma, r.b1);
                 var width = Math.Round(alongA ? lb : la, 2);
-                var profile = new DcProfile("PL" + Num(t) + "x" + Num(width), t, width, 0);
-                res.Add((profile, DcPlacement.Flat(start, end, n, profile)));
+                var profile = new DcProfile("PL" + Num(shape.Thickness) + "x" + Num(width), shape.Thickness, width, 0);
+                res.Add((profile, DcPlacement.Flat(start, end, shape.N, profile)));
             }
             return res;
         }

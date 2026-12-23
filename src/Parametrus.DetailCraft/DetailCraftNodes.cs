@@ -46,7 +46,7 @@ namespace Parametrus.DetailCraft
         protected override void Answered(SolveAccess da, JsonNode answer) => Warnings.Report(da, answer);
     }
 
-    [Node("detailcraft.struct.plate", "Contour Plate", "DetailCraft", "Structure", Description = "Creates/updates flat plates: rectangles, or right-angled outlines split into rectangles (DetailCraft's assistant interface takes no outlines).", Keywords = "part plate sheet outline create")]
+    [Node("detailcraft.struct.plate", "Contour Plate", "DetailCraft", "Structure", Description = "Creates/updates flat plates of any outline. Other than rectangles this needs DetailCraft's assistant switch \"Press buttons and take pictures of the window\"; without it right-angled outlines are split into rectangles.", Keywords = "part plate sheet outline create")]
     public sealed class DcPlateNode : BridgePlateNode<DcMember, DetailCraftBinding>
     {
         protected override void Answered(SolveAccess da, JsonNode answer) => Warnings.Report(da, answer);

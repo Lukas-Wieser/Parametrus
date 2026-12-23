@@ -80,6 +80,19 @@ namespace Parametrus.DetailCraft
             }
         }
 
+        /// <summary>True when Studio offers this tool now (the person's permissions decide which are listed).</summary>
+        public bool HasTool(string name)
+        {
+            ReadConnect();
+            for (int attempt = 0; ; attempt++)
+            {
+                if (_session == null) Initialize();
+                var status = Post("tools/list", new JsonObject(), out var answer);
+                if (status == HttpStatusCode.NotFound && attempt == 0) { _session = null; continue; }
+                return (Result(status, answer)?["tools"] as JsonArray)?.Any(t => (string)t?["name"] == name) == true;
+            }
+        }
+
         private void Initialize()
         {
             var status = Post("initialize", new JsonObject

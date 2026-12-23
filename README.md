@@ -98,15 +98,23 @@ lengths always in mm). A new Python-capable host therefore only needs a bridge a
 
 ### DetailCraft setup (preview)
 
-1. Start [CadCraft Studio](https://github.com/getcadcraft/cadcraft-studio), open DetailCraft and allow reading and
+1. Start [CadCraft Studio](https://github.com/getcadcraft/studio), open DetailCraft and allow reading and
    editing under *Settings > Assistants*. Nothing has to be installed: Parametrus finds the running Studio through its
    `connect.json` (override with `CADCRAFT_CONNECT_FILE`).
 2. Start Parametrus with host DetailCraft (or `--host tekla,detailcraft`).
 
-So far only Beam, Beam from Line, Column, Poly Beam (one straight beam per segment), Contour Plate (rectangles and right-angled outlines as flat plates), the position pickers and part attributes exist. Profiles come from
+So far only Beam, Beam from Line, Column, Poly Beam (one straight beam per segment), Contour Plate, the position pickers and part attributes exist. Profiles come from
 DetailCraft's catalogue (IPE, HEA, HEB, UPN, equal angles, SHS/RHS/CHS and cold-formed hollow sections, flats). UPE and
 HEM are not in it: add a custom profile of the same name in DetailCraft once (the node's error message lists the sizes).
 Class is not transferred. Parametrus only changes or deletes a member that still has the type and end points it was given.
+
+**Contour plates.** A rectangle is an ordinary plate member. DetailCraft's assistant tools take no outline, so for any other
+shape also tick *Settings > Assistants > "Press buttons and take pictures of the window"*. Parametrus then draws the plate
+with DetailCraft's "Plate by outline" command and moves it into place (about 2 s per plate; the Properties panel must be
+visible, and the view is left looking from the top). This permission lets every connected assistant do anything you can do
+with the mouse, including saving and exporting. Without it, right-angled outlines are split into rectangles and other
+shapes are refused. Changing the shape of a drawn plate draws it anew, so holes or welds added to it by hand are lost;
+moving it keeps them. Chamfers are not applied.
 
 ### FreeCAD setup
 
