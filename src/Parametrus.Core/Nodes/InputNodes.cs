@@ -80,6 +80,8 @@ namespace Parametrus.Core.Nodes
         public double Min { get; set; } = 0;
         public double Max { get; set; } = 100;
         public int Decimals { get; set; } = 0;
+        /// <summary>Dragging the slider in the editor sets the value when the mouse button is released (false: while dragging).</summary>
+        public bool ApplyOnRelease { get; set; }
         private double _value = 10;
 
         public double Value
@@ -87,12 +89,15 @@ namespace Parametrus.Core.Nodes
             get => _value;
             set
             {
-                var v = Math.Round(Math.Max(Min, Math.Min(Max, value)), Math.Max(0, Math.Min(10, Decimals)));
+                var v = Coerce(value);
                 if (Math.Abs(v - _value) < 1e-12) return;
                 _value = v;
                 Expire();
             }
         }
+
+        /// <summary>The value the slider takes for <paramref name="value"/>: inside Min/Max, rounded to <see cref="Decimals"/>.</summary>
+        public double Coerce(double value) => Math.Round(Math.Max(Min, Math.Min(Max, value)), Math.Max(0, Math.Min(10, Decimals)));
 
         protected override void DefinePorts() => AddOutput<double>("Value", "V", "Slider value");
 
@@ -107,6 +112,7 @@ namespace Parametrus.Core.Nodes
             s["max"] = Max.ToString("R", CultureInfo.InvariantCulture);
             s["decimals"] = Decimals.ToString(CultureInfo.InvariantCulture);
             s["value"] = _value.ToString("R", CultureInfo.InvariantCulture);
+            if (ApplyOnRelease) s["onrelease"] = "1";      // only when set: older files stay unchanged
         }
 
         public override void ReadState(IReadOnlyDictionary<string, string> s)
@@ -115,6 +121,7 @@ namespace Parametrus.Core.Nodes
             if (s.TryGetValue("max", out var b)) Max = double.Parse(b, CultureInfo.InvariantCulture);
             if (s.TryGetValue("decimals", out var d)) Decimals = int.Parse(d, CultureInfo.InvariantCulture);
             if (s.TryGetValue("value", out var v)) _value = double.Parse(v, CultureInfo.InvariantCulture);
+            ApplyOnRelease = s.TryGetValue("onrelease", out var r) && r == "1";
         }
     }
 

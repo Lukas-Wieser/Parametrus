@@ -8,7 +8,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -26,6 +28,8 @@ namespace Parametrus.Editor.Avalonia
         private List<NodeInfo> _items = new List<NodeInfo>();
         /// <summary>Quick entry ("-5", "* 2", "&gt; 10" …): operator node with B set to the number; first item of the list.</summary>
         private QuickOp _quick;
+        /// <summary>Quick entry of a number ("15", "0&lt;15&lt;50"): slider with that value.</summary>
+        private QuickSlider _slider;
 
         /// <summary>Designer preview with the standard nodes.</summary>
         public AddNodeWindow() : this(null, default, null) { DesignData.EnsureLibraries(); Fill(); }
@@ -53,12 +57,31 @@ namespace Parametrus.Editor.Avalonia
         {
             var q = Search.Text ?? "";
             _quick = QuickOp.Parse(q);
-            // "//" = text box (the rest is its text)
-            _items = _quick != null ? new List<NodeInfo> { _quick.Info } : (q.TrimStart().StartsWith("//") ? NodeRegistry.All.Where(i => i.Id == "core.input.textbox")
+            _slider = QuickSlider.Parse(q);
+            // "//" = text box (the rest is its text); "-5" offers Subtract first and the slider second
+            _items = _quick != null || _slider != null ? new[] { _quick?.Info, _slider?.Info }.Where(i => i != null).ToList()
+                    : (q.TrimStart().StartsWith("//") ? NodeRegistry.All.Where(i => i.Id == "core.input.textbox")
                     : q.Trim().Length == 0 ? NodeRegistry.All.Where(i => !i.Hidden).OrderBy(i => i.Category).ThenBy(i => i.Subcategory).ThenBy(i => i.Name)
                     : NodeRegistry.Search(q)).Take(200).ToList();
-            Results.ItemsSource = _items.Select((i, k) => new AddNodeEntry(i, k == 0 && _quick != null ? _quick.Title : $"{i.Name}    ·  {i.Category} › {i.Subcategory}")).ToList();
+            Results.ItemsSource = _items.Select((i, k) => new AddNodeEntry(i, QuickTitle(i, k) ?? $"{i.Name}    ·  {i.Category} › {i.Subcategory}")).ToList();
             if (_items.Count > 0) Results.SelectedIndex = 0;
+        }
+
+        private string QuickTitle(NodeInfo info, int index) =>
+            index == 0 && _quick != null ? _quick.Title : _slider != null && info == _slider.Info ? _slider.Title : null;
+
+        /// <summary>What the typed text sets on the new node of row <paramref name="index"/>.</summary>
+        private Action<Node> Setup(int index)
+        {
+            var quick = index == 0 ? _quick : null;
+            var slider = _slider != null && _items[index] == _slider.Info ? _slider : null;
+            var q = (Search.Text ?? "").TrimStart();
+            return n =>
+            {
+                if (quick != null) quick.Apply(n);
+                else if (slider != null) slider.Apply(n);
+                else if (n is Parametrus.Core.Nodes.PanelNode p && q.StartsWith("//") && q.Length > 2) p.Text = q.Substring(2).Trim();
+            };
         }
 
         /// <summary>Enter adds the node at the position the search was opened for; a click on a row (<paramref name="place"/>) hangs it at the mouse pointer.</summary>
@@ -66,23 +89,17 @@ namespace Parametrus.Editor.Avalonia
         {
             var i = Results.SelectedIndex;
             if (i < 0 || i >= _items.Count || _canvas == null) return;
+            var setup = Setup(i);
             Close();
             if (place)
             {
-                var q0 = (Search.Text ?? "").TrimStart();
-                var quick = i == 0 ? _quick : null;
-                _canvas.BeginPlace(_items[i], n =>
-                {
-                    if (quick != null) quick.Apply(n);
-                    else if (n is Parametrus.Core.Nodes.PanelNode p && q0.StartsWith("//") && q0.Length > 2) p.Text = q0.Substring(2).Trim();
-                });
+                _canvas.BeginPlace(_items[i], setup);
                 return;
             }
             var n = _canvas.AddNode(_items[i], _world);
-            if (n == null) _status?.Invoke($"'{_items[i].Name}' could not be created");
-            if (n != null && i == 0 && _quick != null) { _quick.Apply(n); _canvas.MarkChanged(); return; }
-            var q = (Search.Text ?? "").TrimStart();
-            if (n is Parametrus.Core.Nodes.PanelNode pn && q.StartsWith("//") && q.Length > 2) { pn.Text = q.Substring(2).Trim(); _canvas.MarkChanged(); }
+            if (n == null) { _status?.Invoke($"'{_items[i].Name}' could not be created"); return; }
+            setup(n);
+            _canvas.MarkChanged();
         }
     }
 
@@ -139,6 +156,72 @@ namespace Parametrus.Editor.Avalonia
             if (b == null) return;
             b.SetPersistentValue(Value);
             b.Label = Text;
+        }
+    }
+
+    /// <summary>
+    /// A number typed in the node search creates a slider, similar to Grasshopper: "15" (range 0 … 100),
+    /// "0&lt;15&lt;50" (min &lt; value &lt; max) or "0..50" (value = min). The decimals are taken from the input ("2.50" = 2).
+    /// </summary>
+    public sealed class QuickSlider
+    {
+        private const string Num = @"([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))";
+        private static readonly Regex Single = new Regex("^" + Num + "$");
+        private static readonly Regex Between = new Regex("^" + Num + @"\s*<\s*" + Num + @"\s*<\s*" + Num + "$");
+        private static readonly Regex Span = new Regex("^" + Num + @"\s*\.\.\s*" + Num + "$");
+
+        public double Value { get; private set; }
+        public double Min { get; private set; }
+        public double Max { get; private set; }
+        public int Decimals { get; private set; }
+        /// <summary>Min and max were typed (not derived from the value).</summary>
+        public bool IsRange { get; private set; }
+        public NodeInfo Info => NodeRegistry.All.FirstOrDefault(i => i.Id == "core.input.slider");
+        public string Title => $"Slider    ·  {Text(Value)}   ({Text(Min)} … {Text(Max)})";
+        private string Text(double v) => v.ToString("F" + Decimals, CultureInfo.InvariantCulture);
+
+        public static QuickSlider Parse(string query)
+        {
+            var q = (query ?? "").Trim();
+            var single = Single.Match(q);
+            if (single.Success)
+            {
+                var s = new QuickSlider();
+                if (!s.Read(single.Groups[1].Value, out var v)) return null;
+                // the next power of ten above the number, on both sides of zero for negative numbers
+                double max = s.Decimals > 0 ? 1 : 10;
+                while (max <= Math.Abs(v)) max *= 10;
+                s.Value = v; s.Max = max; s.Min = v < 0 ? -max : 0;
+                return s;
+            }
+            var between = Between.Match(q);
+            var span = between.Success ? between : Span.Match(q);
+            if (!span.Success) return null;
+            var r = new QuickSlider { IsRange = true };
+            var nums = new double[span.Groups.Count - 1];
+            for (int i = 0; i < nums.Length; i++)
+                if (!r.Read(span.Groups[i + 1].Value, out nums[i])) return null;
+            r.Min = nums[0]; r.Max = nums[nums.Length - 1];
+            r.Value = between.Success ? nums[1] : nums[0];
+            return r.Max > r.Min && r.Value >= r.Min && r.Value <= r.Max ? r : null;
+        }
+
+        private bool Read(string text, out double value)
+        {
+            text = text.Replace(',', '.');
+            var dot = text.IndexOf('.');
+            if (dot >= 0) Decimals = Math.Max(Decimals, Math.Min(10, text.Length - dot - 1));
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && Math.Abs(value) <= 1e15;
+        }
+
+        public void Apply(Node n)
+        {
+            if (!(n is Parametrus.Core.Nodes.SliderNode s)) return;
+            s.Decimals = Decimals;
+            s.Min = Min;
+            s.Max = Max;
+            s.Value = Value;
+            s.Expire();
         }
     }
 }

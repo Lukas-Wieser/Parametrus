@@ -88,6 +88,12 @@ namespace Parametrus.Editor.Avalonia
         private PanelNode _resizeNode;
         private Point _wireEnd;
         private SliderNode _sliderNode;
+        /// <summary>Value under the mouse while a slider with "apply on release" is dragged.</summary>
+        private double _sliderPending;
+        /// <summary>Pressed on the number: nothing changes until the mouse moves (a double click edits the number).</summary>
+        private bool _sliderArmed;
+        private bool _sliderSnapshot;
+        private SliderNode _hoverSliderButton;
         private Dictionary<Node, Point> _moveStart;
         private Node _movePrimary;
         /// <summary>Node under the mouse (subtle highlight; ports keep their own highlight).</summary>
@@ -781,6 +787,8 @@ namespace Parametrus.Editor.Avalonia
         /// <summary>Centre of a node's header symbol / widget in canvas coordinates (tests, tools).</summary>
         public Point IconScreenCenter(Node n) => ToScreen(IconRect(LayoutOf(n)).Center);
         public Point WidgetScreenCenter(Node n) => ToScreen(LayoutOf(n).Widget.Center);
+        /// <summary>Screen position of the mode button of a slider (tests).</summary>
+        public Point SliderButtonScreenPosition(SliderNode s) => ToScreen(SliderButton(LayoutOf(s).Widget).Center);
         /// <summary>The canvas point lies on a node's header symbol (double click there cycles the size).</summary>
         public Node SymbolAt(Point screen)
         {
@@ -904,7 +912,7 @@ namespace Parametrus.Editor.Avalonia
             if (style == "Flat" && l.Level == 0) ctx.FillRectangle(head, new Rect(l.Header.X, l.Header.Y, l.Header.Width, l.Header.Height));
             if (Zoom * NodeScale < 0.08) return;    // far away: only the shape
             var headText = EditorTheme.TextOn(headFill);
-            bool titles = Zoom >= 0.15, detail = Zoom >= 0.3;
+            bool titles = Zoom >= 0.15, detail = Zoom >= DetailZoom;
             if ((titles || l.Level == 2) && style != "Flat")
             {
                 // icon tile: a slightly lighter rounded square behind the header icon (reads as the category mark)
@@ -1204,10 +1212,13 @@ namespace Parametrus.Editor.Avalonia
             {
                 case SliderNode s:
                 {
-                    var t = s.Max > s.Min ? (s.Value - s.Min) / (s.Max - s.Min) : 0;
-                    ctx.DrawRectangle(EditorTheme.WidgetFill, null, new Rect(r.X, r.Y, r.Width * Math.Max(0, Math.Min(1, t)), r.Height), 3, 3);
-                    var txt = Txt(s.Value.ToString("F" + Math.Max(0, s.Decimals), CultureInfo.InvariantCulture), 11, EditorTheme.Text);
-                    ctx.DrawText(txt, new Point(r.Center.X - txt.Width / 2, r.Y + 3));
+                    var track = SliderTrack(r);
+                    var shown = ShownValue(s);
+                    var t = s.Max > s.Min ? (shown - s.Min) / (s.Max - s.Min) : 0;
+                    ctx.DrawRectangle(EditorTheme.WidgetFill, null, new Rect(track.X, track.Y, track.Width * Math.Max(0, Math.Min(1, t)), track.Height), 3, 3);
+                    var txt = Txt(SliderText(s, shown), 11, EditorTheme.Text);
+                    ctx.DrawText(txt, new Point(track.Center.X - txt.Width / 2, r.Y + 3));
+                    DrawSliderMode(ctx, s, SliderButton(r));
                     break;
                 }
                 case ToggleNode tg:
@@ -1416,14 +1427,8 @@ namespace Parametrus.Editor.Avalonia
         {
             switch (n)
             {
-                case SliderNode s when clicks == 2:
-                    EditTextRequested?.Invoke("Slider: value; min; max; decimals",
-                        string.Format(CultureInfo.InvariantCulture, "{0}; {1}; {2}; {3}", s.Value, s.Min, s.Max, s.Decimals), txt => ApplySlider(s, txt));
-                    return true;
                 case SliderNode s:
-                    Snapshot();
-                    _drag = Drag.Slider; _sliderNode = s;
-                    SetSlider(s, r, world);
+                    SliderPress(s, r, world, clicks);
                     return true;
                 case ToggleNode t: Snapshot(); t.Value = !t.Value; Changed(); return true;
                 case ButtonNode b: b.Press(); RequestSolve(); InvalidateVisual(); return true;
@@ -1524,11 +1529,136 @@ namespace Parametrus.Editor.Avalonia
             Changed();
         }
 
+        // ------------------------------------------------------------------ slider: track, number and mode button
+
+        /// <summary>Zoom from which the node widgets are drawn (and the slider mode button can be clicked).</summary>
+        private const double DetailZoom = 0.3;
+
+        private static Rect SliderButton(Rect widget) => new Rect(widget.Right - widget.Height, widget.Y, widget.Height, widget.Height);
+        private static Rect SliderTrack(Rect widget) => new Rect(widget.X, widget.Y, Math.Max(1, widget.Width - widget.Height * 7 / 6), widget.Height);
+
+        private static string SliderText(SliderNode s, double value) => value.ToString("F" + Math.Max(0, s.Decimals), CultureInfo.InvariantCulture);
+
+        /// <summary>The number of the slider: double click edits it.</summary>
+        private Rect SliderNumber(SliderNode s, Rect widget)
+        {
+            var track = SliderTrack(widget);
+            var w = Math.Min(track.Width, Math.Max(32, Txt(SliderText(s, s.Value), 11, EditorTheme.Text).Width + 12) * NodeScale);
+            return new Rect(track.Center.X - w / 2, track.Y, w, track.Height);
+        }
+
+        private double ShownValue(SliderNode s) => _drag == Drag.Slider && s == _sliderNode && s.ApplyOnRelease ? _sliderPending : s.Value;
+
+        private static string SliderModeTip(SliderNode s) => s.ApplyOnRelease
+            ? "Value is applied when the mouse button is released.\nClick: apply while dragging."
+            : "Value is applied while dragging.\nClick: apply when the mouse button is released.";
+
+        /// <summary>Mode button: lightning = apply while dragging, arrow up from a line (highlighted) = apply on release.</summary>
+        private void DrawSliderMode(DrawingContext ctx, SliderNode s, Rect r)
+        {
+            var k = r.Height / 18;
+            Point P(double x, double y) => new Point(r.X + x * k, r.Y + y * k);
+            ctx.DrawRectangle(s.ApplyOnRelease ? EditorTheme.PortOut : EditorTheme.NodeBorder, null, r, 3, 3);
+            var pen = new Pen(EditorTheme.Text, 1.6 * k, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            if (s.ApplyOnRelease)
+            {
+                ctx.DrawLine(pen, P(9, 11), P(9, 3.5));
+                ctx.DrawLine(pen, P(5.5, 7), P(9, 3.5));
+                ctx.DrawLine(pen, P(12.5, 7), P(9, 3.5));
+                ctx.DrawLine(pen, P(4.5, 14.5), P(13.5, 14.5));
+                return;
+            }
+            var bolt = new StreamGeometry();
+            using (var g = bolt.Open())
+            {
+                g.BeginFigure(P(10, 2.5), true);
+                foreach (var p in new[] { P(4.5, 10), P(8.5, 10), P(7.5, 15.5), P(13.5, 7.5), P(9.5, 7.5) }) g.LineTo(p);
+                g.EndFigure(true);
+            }
+            ctx.DrawGeometry(EditorTheme.Text, null, bolt);
+        }
+
+        private void SliderPress(SliderNode s, Rect r, Point world, int clicks)
+        {
+            if (Zoom >= DetailZoom && SliderButton(r).Contains(world))
+            {
+                Snapshot();
+                s.ApplyOnRelease = !s.ApplyOnRelease;
+                if (_hoverSliderButton == s) ToolTip.SetTip(this, SliderModeTip(s));
+                Changed(false);
+                return;
+            }
+            var onNumber = Zoom >= DetailZoom && SliderNumber(s, r).Contains(world);
+            if (clicks == 2)
+            {
+                if (onNumber) OpenInlineEditor(SliderTrack(r), SliderText(s, s.Value), false, txt => ApplySliderNumber(s, txt));
+                else
+                    EditTextRequested?.Invoke("Slider: value; min; max; decimals",
+                        string.Format(CultureInfo.InvariantCulture, "{0}; {1}; {2}; {3}", s.Value, s.Min, s.Max, s.Decimals), txt => ApplySlider(s, txt));
+                return;
+            }
+            _drag = Drag.Slider; _sliderNode = s;
+            _sliderPending = s.Value; _sliderSnapshot = false; _sliderArmed = onNumber;
+            if (!onNumber) SetSlider(s, r, world);
+        }
+
         private void SetSlider(SliderNode s, Rect r, Point world)
         {
-            var t = Math.Max(0, Math.Min(1, (world.X - r.X) / r.Width));
-            s.Value = s.Min + t * (s.Max - s.Min);
+            var track = SliderTrack(r);
+            var t = Math.Max(0, Math.Min(1, (world.X - track.X) / track.Width));
+            var v = s.Coerce(s.Min + t * (s.Max - s.Min));
+            if (!s.ApplyOnRelease) { SetSliderValue(s, v); return; }
+            _sliderPending = v;
+            InvalidateVisual();
+        }
+
+        /// <summary>Sets the value of the dragged slider; one undo step per drag.</summary>
+        private void SetSliderValue(SliderNode s, double v)
+        {
+            if (Math.Abs(v - s.Value) < 1e-12) return;
+            if (!_sliderSnapshot) { Snapshot(); _sliderSnapshot = true; }
+            s.Value = v;
             Changed();
+        }
+
+        private void EndSliderDrag()
+        {
+            if (_sliderNode != null && _sliderNode.ApplyOnRelease) SetSliderValue(_sliderNode, _sliderPending);
+            _sliderNode = null;
+            InvalidateVisual();
+        }
+
+        /// <summary>A number typed on the slider: a value outside Min/Max extends the range, more decimals are taken over.</summary>
+        private void ApplySliderNumber(SliderNode s, string txt)
+        {
+            var q = QuickSlider.Parse(txt);
+            if (q == null || q.IsRange) return;
+            var decimals = Math.Max(s.Decimals, q.Decimals);
+            if (Math.Abs(q.Value - s.Value) < 1e-12 && decimals == s.Decimals) return;
+            Snapshot();
+            s.Decimals = decimals;
+            if (q.Value < s.Min) s.Min = q.Value;
+            if (q.Value > s.Max) s.Max = q.Value;
+            s.Value = q.Value;
+            s.Expire();
+            Changed();
+        }
+
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+        {
+            base.OnPointerCaptureLost(e);
+            if (_drag != Drag.Slider) return;
+            _drag = Drag.None;
+            EndSliderDrag();
+        }
+
+        private void UpdateSliderHover(NodeLayout l, Point world)
+        {
+            var over = _drag == Drag.None && Zoom >= DetailZoom && l?.Node is SliderNode s && l.Widget.Width > 0 && SliderButton(l.Widget).Contains(world) ? s : null;
+            if (over == _hoverSliderButton) return;
+            _hoverSliderButton = over;
+            ToolTip.SetTip(this, over == null ? null : SliderModeTip(over));
+            Cursor = over != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
         }
 
         /// <summary>True when <paramref name="world"/> is on the resize grip of a text box.</summary>
@@ -1664,6 +1794,7 @@ namespace Parametrus.Editor.Avalonia
             if (_placePos != null) { _placePos = null; InvalidateVisual(); }
             UpdatePortTip(null);
             SetHoverNode(null);
+            UpdateSliderHover(null, default);
             UpdateHostHover(null, default);
         }
 
@@ -1701,6 +1832,7 @@ namespace Parametrus.Editor.Avalonia
             UpdatePortTip(_drag == Drag.None ? HoverPort(world) : null);
             var hoverHit = _drag == Drag.None ? HitNode(world) : null;
             SetHoverNode(hoverHit?.Node);
+            UpdateSliderHover(hoverHit, world);
             UpdateHostHover(hoverHit, world);
             var grip = _drag == Drag.Resize || (_drag == Drag.None && OnGrip(HitNode(world), world));
             if (grip != _gripCursor)
@@ -1747,8 +1879,9 @@ namespace Parametrus.Editor.Avalonia
                     InvalidateVisual();
                     break;
                 case Drag.Slider:
-                    var l = LayoutOf(_sliderNode);
-                    SetSlider(_sliderNode, l.Widget, world);
+                    if (_sliderArmed && Dist(screen, _dragStartScreen) <= 3) break;
+                    _sliderArmed = false;
+                    SetSlider(_sliderNode, LayoutOf(_sliderNode).Widget, world);
                     break;
                 case Drag.Resize:
                 {
@@ -1772,6 +1905,7 @@ namespace Parametrus.Editor.Avalonia
             var drag = _drag;
             _drag = Drag.None;
             e.Pointer.Capture(null);
+            if (drag == Drag.Slider) EndSliderDrag();
 
             if (_swallowRelease) { _swallowRelease = false; return; }
             var picker = _pickerPending;
@@ -2509,7 +2643,7 @@ namespace Parametrus.Editor.Avalonia
             VisualChildren.Add(box);
             LogicalChildren.Add(box);
             InvalidateArrange();
-            Dispatcher.UIThread.Post(() => { box.Focus(); box.CaretIndex = box.Text.Length; });
+            Dispatcher.UIThread.Post(() => { box.Focus(); if (multiline) box.CaretIndex = box.Text.Length; else box.SelectAll(); });
         }
 
         private void CloseInlineEditor(bool apply)
