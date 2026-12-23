@@ -129,7 +129,7 @@ namespace Parametrus.Agent.Tests
                 var ex = Assert.Throws<ToolException>(() => t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(BuildOps), ["apply"] = true }));
                 Assert.Contains("propose", ex.Message);
 
-                var preview = (JsonObject)t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = ops, ["reason"] = "build" });
+                var preview = (JsonObject)t.Call("graph_preview", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = ops, ["reason"] = "build" });
                 Assert.False((bool)preview["applied"]);
                 Assert.Contains("+ node", (string)preview["diff"]["summary"]);
                 Assert.DoesNotContain("Depth", File.ReadAllText(Path.Combine(d.Path, "g.prmtrs")));
@@ -137,7 +137,7 @@ namespace Parametrus.Agent.Tests
                 // the token only fits the same ops
                 Assert.Throws<ToolException>(() => t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(@"[{""op"":""add_node"",""type"":""core.input.textbox""}]"), ["apply"] = true, ["proposal"] = (string)preview["proposal"] }));
 
-                var done = (JsonObject)t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(BuildOps), ["apply"] = true, ["proposal"] = (string)preview["proposal"], ["reason"] = "build" });
+                var done = (JsonObject)t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(BuildOps), ["proposal"] = (string)preview["proposal"], ["reason"] = "build" });
                 Assert.True((bool)done["applied"]);
                 Assert.Contains("Depth", File.ReadAllText(Path.Combine(d.Path, "g.prmtrs")));
 
@@ -282,10 +282,10 @@ namespace Parametrus.Agent.Tests
             {
                 var t = Tools(d);
                 t.Call("graph_new", Obj(@"{""file"":""g.prmtrs""}"));
-                var r = (JsonObject)t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(@"[{""op"":""add_node"",""type"":""script.csharp"",""state"":{""code"":""x = 1;""}}]") });
+                var r = (JsonObject)t.Call("graph_preview", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(@"[{""op"":""add_node"",""type"":""script.csharp"",""state"":{""code"":""x = 1;""}}]") });
                 Assert.True((bool)r["script_review_required"]);
                 Assert.Contains("script code", (string)r["script_warning"]);
-                var plain = (JsonObject)t.Call("graph_patch", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(@"[{""op"":""add_node"",""type"":""core.input.textbox""}]") });
+                var plain = (JsonObject)t.Call("graph_preview", new JsonObject { ["file"] = "g.prmtrs", ["ops"] = Ops(@"[{""op"":""add_node"",""type"":""core.input.textbox""}]") });
                 Assert.Null(plain["script_warning"]);
             }
         }
@@ -336,6 +336,13 @@ namespace Parametrus.Agent.Tests
                 var list = (JsonObject)s.Handle(@"{""jsonrpc"":""2.0"",""id"":2,""method"":""tools/list""}");
                 var names = ((JsonArray)list["result"]["tools"]).Select(x => (string)x["name"]).ToList();
                 Assert.Contains("graph_patch", names);
+                // a client asks the user depending on these: previews are reading, only deleting model parts is destructive
+                var hints = ((JsonArray)list["result"]["tools"]).ToDictionary(x => (string)x["name"], x => x["annotations"]);
+                Assert.All(hints.Values, h => Assert.False(string.IsNullOrEmpty((string)h["title"])));
+                Assert.Equal(new[] { "graph_new", "graph_patch", "history_restore", "model_delete", "model_patch" },
+                    hints.Where(h => !(bool)h.Value["readOnlyHint"]).Select(h => h.Key).OrderBy(x => x, StringComparer.Ordinal));
+                Assert.Equal(new[] { "model_delete" }, hints.Where(h => (bool)h.Value["destructiveHint"]).Select(h => h.Key));
+                Assert.DoesNotContain(AgentToolDefinitions.All(new AgentOptions { ReadOnly = true }), t => t.Name.EndsWith("_preview") || t.Writes);
                 Assert.Contains("catalog_search", names);
                 var call = (JsonObject)s.Handle(@"{""jsonrpc"":""2.0"",""id"":3,""method"":""tools/call"",""params"":{""name"":""catalog_search"",""arguments"":{""query"":""formula""}}}");
                 Assert.False((bool)call["result"]["isError"]);
@@ -352,8 +359,8 @@ namespace Parametrus.Agent.Tests
     {
         private sealed class FakeEditor : ILiveEditor
         {
-            public string Text, File; public bool Enabled = true; public string LastReason;
-            public LiveState Info() => new LiveState { Enabled = Enabled, File = File };
+            public string Text, File; public bool Enabled = true, Yolo; public string LastReason;
+            public LiveState Info() => new LiveState { Enabled = Enabled, File = File, Yolo = Yolo };
             public string Get() => Text;
             public string Set(string text, string reason, string expectHash)
             {
@@ -368,6 +375,38 @@ namespace Parametrus.Agent.Tests
             };
             public string Drawn;
             public JsonObject Image(JsonObject request) { Drawn = (string)request["text"]; return new JsonObject { ["png"] = "AAAA", ["width"] = 10 }; }
+            public JsonObject Asked;
+            public JsonObject Model(JsonObject request) { Asked = request; return new JsonObject { ["total"] = 0 }; }
+        }
+
+        [Fact]
+        public void Model_tools_go_to_the_editor_and_read_only_blocks_changes()
+        {
+            using (var d = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty };
+                var opt = new AgentOptions { Live = live };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                t.Call("model_get", new JsonObject { ["scope"] = "all", ["host"] = "Tekla" });
+                Assert.Equal("get", (string)live.Asked["action"]);
+                Assert.Equal("Tekla", (string)live.Asked["host"]);
+                t.Call("model_patch", new JsonObject { ["ops"] = new JsonArray(), ["action"] = "get" });
+                Assert.Equal("patch", (string)live.Asked["action"]);          // an argument cannot change the action
+                t.Call("model_preview", new JsonObject());
+                Assert.Equal("preview", (string)live.Asked["action"]);
+                t.Call("model_delete", new JsonObject());
+                Assert.Equal("delete", (string)live.Asked["action"]);
+
+                live.Asked = null;
+                opt.ReadOnly = true;
+                Assert.Throws<ToolException>(() => t.Call("model_patch", new JsonObject { ["ops"] = new JsonArray() }));
+                Assert.Null(live.Asked);
+                live.Enabled = false;
+                Assert.Throws<ToolException>(() => t.Call("model_get", new JsonObject()));
+                opt.Live = null;
+                Assert.Throws<ToolException>(() => t.Call("model_get", new JsonObject()));
+            }
         }
 
         private const string Empty = "{\"format\":\"parametrus-graph\",\"version\":1,\"nodes\":[],\"wires\":[]}";
@@ -463,7 +502,7 @@ namespace Parametrus.Agent.Tests
                 var opt = new AgentOptions { Live = live };
                 opt.Roots.Add(d.Path);
                 var server = new McpServer(new AgentTools(opt), TextReader.Null, TextWriter.Null, TextWriter.Null);
-                var preview = server.Handle(Call("graph_patch", Patch(false)));
+                var preview = server.Handle(Call("graph_preview", Patch(false)));
                 var token = (string)JsonNode.Parse((string)preview["result"]["content"][0]["text"])["proposal"];
                 var r = server.Handle(Call("graph_image", new JsonObject { ["proposal"] = token }))["result"];
                 Assert.Equal("image", (string)r["content"][1]["type"]);
@@ -478,6 +517,32 @@ namespace Parametrus.Agent.Tests
             new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/call", ["params"] = new JsonObject { ["name"] = tool, ["arguments"] = args } }.ToJsonString();
 
         [Fact]
+        public void Yolo_mode_skips_the_proposal_only_for_the_open_project()
+        {
+            using (var d = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty, File = Path.Combine(d.Path, "open.prmtrs"), Yolo = true };
+                var opt = new AgentOptions { Live = live };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                Assert.NotNull(t.Call("editor_info", null)["yolo"]);
+                Assert.True((bool)t.Call("graph_patch", Patch(false))["applied"]);
+                Assert.Contains("std.math.add", live.Text);
+
+                var other = Path.Combine(d.Path, "other.prmtrs");
+                File.WriteAllText(other, Empty);
+                var patch = Patch(true);
+                patch["file"] = other;
+                Assert.Contains("propose", Assert.Throws<ToolException>(() => t.Call("graph_patch", patch)).Message);
+                Assert.Equal(Empty, File.ReadAllText(other));
+
+                live.Yolo = false;
+                Assert.Null(t.Call("editor_info", null)["yolo"]);
+                Assert.Throws<ToolException>(() => t.Call("graph_patch", Patch(true)));
+            }
+        }
+
+        [Fact]
         public void Propose_mode_and_switched_off_live_access_are_respected()
         {
             using (var d = new TempDir())
@@ -487,7 +552,7 @@ namespace Parametrus.Agent.Tests
                 opt.Roots.Add(d.Path);
                 var t = new AgentTools(opt);
                 Assert.Throws<ToolException>(() => t.Call("graph_patch", Patch(true)));        // needs a proposal first
-                var token = (string)t.Call("graph_patch", Patch(false))["proposal"];
+                var token = (string)t.Call("graph_preview", Patch(false))["proposal"];
                 Assert.Equal(Empty, live.Text);
                 var r = t.Call("graph_patch", Patch(true, token));
                 Assert.True((bool)r["applied"]);

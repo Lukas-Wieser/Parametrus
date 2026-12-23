@@ -175,16 +175,14 @@ namespace Parametrus.Core.Mcp
                 var dll = Path.Combine(dir, "parametrus-mcp.dll");
                 if (File.Exists(dll)) { launch.Command = "dotnet"; launch.Args.Add(dll); return launch; }
             }
-            // source checkout: src/Parametrus.Mcp/bin/<configuration>/net8.0
+            // source checkout: src/Parametrus.Mcp/bin/<configuration>/net8.0, the one built last
             for (var d = new DirectoryInfo(appDir); d != null; d = d.Parent)
             {
                 var proj = Path.Combine(d.FullName, "src", "Parametrus.Mcp", "bin");
                 if (!Directory.Exists(proj)) continue;
-                foreach (var cfg in new[] { "Release", "Debug" })
-                {
-                    var dll = Path.Combine(proj, cfg, "net8.0", "parametrus-mcp.dll");
-                    if (File.Exists(dll)) { launch.Command = "dotnet"; launch.Args.Add(dll); return launch; }
-                }
+                var built = new[] { "Release", "Debug" }.Select(cfg => Path.Combine(proj, cfg, "net8.0", "parametrus-mcp.dll"))
+                    .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                if (built != null) { launch.Command = "dotnet"; launch.Args.Add(built); return launch; }
             }
             return launch;
         }
@@ -235,6 +233,34 @@ namespace Parametrus.Core.Mcp
             return same ? McpStatus.Installed : McpStatus.Outdated;
         }
 
+        /// <summary>Why the client's "parametrus" entry cannot start the server (a file is missing), or null.</summary>
+        public static string Broken(McpClient client)
+        {
+            if (!File.Exists(client.ConfigPath)) return null;
+            JsonObject root;
+            try { root = Read(client.ConfigPath, out var _); }
+            catch (JsonException) { return null; }
+            var entry = (root?[ServersKey] as JsonObject)?[ServerName] as JsonObject;
+            if (entry == null) return null;
+            var command = (string)entry["command"];
+            if (string.IsNullOrEmpty(command)) return "no command";
+            if (command == "dotnet")
+            {
+                var dll = (entry["args"] as JsonArray)?.Select(a => (string)a).FirstOrDefault();
+                return dll == null || File.Exists(dll) || !Path.IsPathRooted(dll) ? null : "missing file " + dll;
+            }
+            if (!Path.IsPathRooted(command)) return null;
+            if (!File.Exists(command)) return "missing file " + command;
+            var dir = Path.GetDirectoryName(command);
+            var name = Path.GetFileNameWithoutExtension(command);
+            return File.Exists(Path.Combine(dir, name + ".runtimeconfig.json")) && !File.Exists(Path.Combine(dir, name + ".dll"))
+                ? "missing file " + Path.Combine(dir, name + ".dll") : null;
+        }
+
+        /// <summary>Whether any client has a "parametrus" entry.</summary>
+        public static bool AnyEntry(Paths p = null) =>
+            Clients(p).Any(c => { var s = Status(c, null); return s == McpStatus.Installed; });
+
         /// <summary>Adds or updates the "parametrus" entry; everything else in the file is kept.</summary>
         public static McpResult Install(McpClient client, McpLaunch launch, McpSettings s)
         {
@@ -280,7 +306,8 @@ namespace Parametrus.Core.Mcp
 
         /// <summary>
         /// Automatic connect on startup: every detected client without an entry is connected with <paramref name="s"/>, every client whose
-        /// entry points to another server file is repaired (options kept). Clients that are not installed or have an unreadable file are skipped.
+        /// entry cannot start any more is repaired (options kept). An entry that works is never changed, also if it starts another
+        /// server. Clients that are not installed or have an unreadable file are skipped.
         /// Returns the results of the clients that were changed or failed.
         /// </summary>
         public static IReadOnlyList<McpResult> AutoConnect(McpLaunch launch, McpSettings s, Paths p = null)
@@ -290,7 +317,7 @@ namespace Parametrus.Core.Mcp
             foreach (var c in Clients(p))
             {
                 var st = Status(c, launch);
-                if (st == McpStatus.Outdated) results.Add(Repair(c, launch));
+                if (st == McpStatus.Outdated && Broken(c) != null) results.Add(Repair(c, launch));
                 else if (st == McpStatus.NotInstalled && c.Detected) results.Add(Install(c, launch, s));
             }
             return results;

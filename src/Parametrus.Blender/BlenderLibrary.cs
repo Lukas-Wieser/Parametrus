@@ -87,8 +87,9 @@ namespace Parametrus.Blender
     }
 
     /// <summary>Host adapter of Parametrus.</summary>
-    public sealed class BlenderHost : HostAdapterBase
+    public sealed class BlenderHost : HostAdapterBase, Parametrus.Core.Modeling.IModelHost
     {
+        public Parametrus.Core.Modeling.IModelAccess Model { get; } = new Parametrus.Bridge.BridgeModelAccess(BlenderContext.Connection);
         public override string Name => "Blender";
         public override string NodeIdPrefix => "blender.";
         protected override IEnumerable<string> RunExcluded => new[] { "blender.object.delete", "blender.scene.save" };

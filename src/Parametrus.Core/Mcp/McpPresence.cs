@@ -77,7 +77,7 @@ namespace Parametrus.Core.Mcp
                     {
                         if ((now - File.GetLastWriteTimeUtc(f)).TotalSeconds > StaleSeconds) continue;
                         var s = JsonSerializer.Deserialize<McpSession>(File.ReadAllText(f));
-                        if (s != null && isRunning(s.Pid)) result.Add(s);
+                        if (s != null && isRunning(s.Pid) && s.Client?.StartsWith(McpServerCopy.SelfTestClient, StringComparison.Ordinal) != true) result.Add(s);
                     }
                     catch (Exception) { }
                 }

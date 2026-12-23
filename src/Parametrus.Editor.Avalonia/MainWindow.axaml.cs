@@ -95,27 +95,62 @@ namespace Parametrus.Editor.Avalonia
 
             UpdateInspector();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            timer.Tick += (s, e) => { UpdateHostStatus(); UpdateMcpStatus(); };
+            timer.Tick += (s, e) => { UpdateHostStatus(); UpdateMcpStatus(); UpdateAgentPass(); };
             timer.Start();
             UpdateMcpStatus();
             Opened += (s, e) => { UpdateHostStatus(); _canvas.Focus(); _ = AutoCheckForUpdate(); AutoConnectAgents(); };
         }
 
-        /// <summary>Setting "connect automatically": connects the AI programs found here and repairs outdated entries (once per start, off the UI thread).</summary>
-        private void AutoConnectAgents()
+        /// <summary>Why AI agents cannot connect (null = nothing known), shown with the status bar entry.</summary>
+        private string _mcpProblem;
+        /// <summary>The server passed the start test in this session.</summary>
+        private bool _mcpTested;
+
+        /// <summary>
+        /// Once per start and off the UI thread, when AI programs are (to be) connected: tests the server, refreshes its copy
+        /// outside the build folder, connects the programs (setting "connect automatically") and notes what is wrong.
+        /// </summary>
+        private void AutoConnectAgents(bool connect = true)
         {
-            if (AvaloniaEditor.ScreenshotFile != null || AvaloniaEditor.ReadSetting(McpInstallView.AutoConnectKey) != "1") return;
+            if (AvaloniaEditor.ScreenshotFile != null) return;
+            bool auto = connect && AvaloniaEditor.ReadSetting(McpInstallView.AutoConnectKey) == "1";
+            var settings = McpInstallView.LoadSettings();
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
-                    var launch = Parametrus.Core.Mcp.McpInstaller.Locate(AppContext.BaseDirectory);
-                    var r = Parametrus.Core.Mcp.McpInstaller.AutoConnect(launch, McpInstallView.LoadSettings());
-                    if (r.Count > 0) Dispatcher.UIThread.Post(() => StatusText.Text = string.Join(" ", r.Select(x => x.Message)));
+                    if (!auto && !Parametrus.Core.Mcp.McpInstaller.AnyEntry()) return;
+                    var prepared = Parametrus.Core.Mcp.McpServerCopy.Prepare(Parametrus.Core.Mcp.McpInstaller.Locate(AppContext.BaseDirectory));
+                    var r = auto ? Parametrus.Core.Mcp.McpInstaller.AutoConnect(prepared.Launch, settings) : null;
+                    var problem = McpProblem(prepared);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        _mcpTested = prepared.Problem == null;
+                        _mcpProblem = problem;
+                        if (r != null && r.Count > 0) StatusText.Text = string.Join(" ", r.Select(x => x.Message));
+                        UpdateMcpStatus();
+                    });
                 }
                 catch (Exception) { /* never block the start */ }
             });
         }
+
+        private static string McpProblem(Parametrus.Core.Mcp.McpPrepared prepared)
+        {
+            var lines = new System.Collections.Generic.List<string>();
+            if (prepared.Problem != null) lines.Add("Server: " + prepared.Problem);
+            foreach (var c in Parametrus.Core.Mcp.McpInstaller.Clients())
+            {
+                var broken = Parametrus.Core.Mcp.McpInstaller.Broken(c);
+                if (broken != null) lines.Add($"{c.Name}: {broken}. Help > Connect AI agent > Update, then restart {c.Name}.");
+                else if (prepared.Launch.Found && Parametrus.Core.Mcp.McpInstaller.Status(c, prepared.Launch) == Parametrus.Core.Mcp.McpStatus.Outdated)
+                    lines.Add($"{c.Name}: starts another server than this Parametrus. Help > Connect AI agent > Update, then restart {c.Name}.");
+            }
+            return lines.Count == 0 ? null : string.Join("\n", lines);
+        }
+
+        /// <summary>After the connect dialog: the entries may have changed (no connecting here, the user may just have removed one).</summary>
+        private void RecheckMcp() => AutoConnectAgents(connect: false);
 
         private Parametrus.Core.Update.UpdateInfo _update;
 
@@ -381,11 +416,125 @@ namespace Parametrus.Editor.Avalonia
             public LiveHost(MainWindow w) { _w = w; }
             private static T OnUi<T>(Func<T> f) => Dispatcher.UIThread.CheckAccess() ? f() : Dispatcher.UIThread.InvokeAsync(f).GetAwaiter().GetResult();
             public Parametrus.Core.Mcp.LiveDocInfo GetInfo() => OnUi(() => new Parametrus.Core.Mcp.LiveDocInfo
-                { Enabled = McpInstallView.LiveAllowed, File = _w._file, Dirty = _w._canvas.IsDirty, Solving = _w._canvas.IsSolving });
+                { Enabled = McpInstallView.LiveAllowed, File = _w._file, Dirty = _w._canvas.IsDirty, Solving = _w._canvas.IsSolving, Yolo = _w.IsYolo });
             public string GetText() => OnUi(() => GraphSerializer.Serialize(_w._canvas.Graph));
             public Parametrus.Core.Mcp.LiveApplyResult Apply(string text, string reason, string expectHash) => OnUi(() => _w.ApplyFromAgent(text, reason, expectHash));
             public JsonObject Layout(JsonObject request) => OnUi(() => _w._canvas.AgentLayout((string)request["text"]));
             public JsonObject Image(JsonObject request) => OnUi(() => _w._canvas.AgentImage(request));
+            // runs on the UI thread; the pipe thread waits, also while the user reads the confirmation
+            public JsonObject Model(JsonObject request) => Dispatcher.UIThread.InvokeAsync(() => _w.ModelActions.Handle(request)).GetAwaiter().GetResult();
+        }
+
+        private Parametrus.Core.Modeling.ModelActions _modelActions;
+
+        /// <summary>Direct model tools of an agent (UI thread): rules in Core, the user's setting, the question and the log here.</summary>
+        public Parametrus.Core.Modeling.ModelActions ModelActions => _modelActions ?? (_modelActions = new Parametrus.Core.Modeling.ModelActions
+        {
+            Hosts = () => Hosts.Active.Where(h => { try { return h is Parametrus.Core.Modeling.IModelHost && h.CheckConnection(out _); } catch { return false; } })
+                .Select(h => ((Parametrus.Core.Modeling.IModelHost)h).Model).ToList(),
+            Mode = () => McpInstallView.ModelChanges,
+            ManagedByGraph = host => Parametrus.Core.Modeling.ModelOwnership.Of(_canvas.Graph, host),
+            Busy = () => _canvas.IsSolving,
+            Confirm = c => Dialogs.ConfirmModelChange(this, c),
+            Yolo = (host, model) => _yolo.Allows(ProjectKey, host, model),
+            Log = LogModelChange,
+        });
+
+        // ---------------- YOLO mode: the user allows everything for this project and the model open with it
+
+        private readonly Parametrus.Core.Modeling.YoloApprovals _yolo = new Parametrus.Core.Modeling.YoloApprovals(System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Parametrus.Core.Compat.LegacyNames.AppFolder, "yolo.json"));
+        private string _unsavedProject = NewProjectKey();
+
+        private static string NewProjectKey() => "unsaved project " + Guid.NewGuid().ToString("N");
+        private string ProjectKey => _file == null ? _unsavedProject : System.IO.Path.GetFullPath(_file);
+
+        /// <summary>Another graph without a file is open: nothing that was allowed for the one before counts for it.</summary>
+        private void NoFile() { _file = null; _unsavedProject = NewProjectKey(); }
+
+        /// <summary>YOLO mode is on for the open project; switching live access or direct model changes off wins over it.</summary>
+        public bool IsYolo => _yolo.Of(ProjectKey).Count > 0 && McpInstallView.LiveAllowed && McpInstallView.ModelChanges != Parametrus.Core.Modeling.ModelChangeMode.Off;
+
+        private async void OnYolo(object sender, RoutedEventArgs e)
+        {
+            try { if (IsYolo) EndYolo(); else await StartYolo(); }
+            catch (Exception ex) { await Info("YOLO mode", ex.Message); }
+            finally { UpdateAgentPass(); }
+        }
+
+        private async Task StartYolo()
+        {
+            if (!McpInstallView.LiveAllowed) { await Info("YOLO mode", "The agent may not work on the open project. Allow that first (Connect AI agent)."); return; }
+            var project = ProjectKey;
+            var models = ModelActions.Hosts().Select(h => new Parametrus.Core.Modeling.YoloApproval { Project = project, Host = h.HostName, Model = h.ModelName() })
+                .Where(a => !string.IsNullOrEmpty(a.Model)).ToList();
+            if (models.Count == 0)
+            {
+                await Info("YOLO mode", "Open the model in Tekla Structures, FreeCAD or Blender first: the approval belongs to this project together with the open model.");
+                return;
+            }
+            if (!await Dialogs.ConfirmYolo(this, _file ?? "not saved yet", models.Select(m => m.Host + ": " + m.Model), models.All(Parametrus.Core.Modeling.YoloApprovals.Lasting))) return;
+            if (McpInstallView.ModelChanges == Parametrus.Core.Modeling.ModelChangeMode.Off) AvaloniaEditor.WriteSetting(McpInstallView.ModelKey, "confirm");
+            foreach (var m in models) _yolo.Allow(project, m.Host, m.Model);
+            StatusText.Text = "YOLO mode is on: the AI agent changes this project and model without asking.";
+        }
+
+        private void EndYolo()
+        {
+            ModelActions.RevokeApproval();
+            _yolo.Revoke(ProjectKey);
+            StatusText.Text = "YOLO mode is off: the AI agent asks again.";
+        }
+
+        private async void OnAgentPassClick(object sender, PointerReleasedEventArgs e)
+        {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
+            e.Handled = true;
+            try
+            {
+                if (IsYolo) EndYolo();
+                else { ModelActions.RevokeApproval(); StatusText.Text = "The approval for the request has ended: the AI agent asks again."; }
+            }
+            catch (Exception ex) { await Info("YOLO mode", "It is off now, but this could not be saved and it would be on again after a restart: " + ex.Message); }
+            finally { UpdateAgentPass(); }
+        }
+
+        /// <summary>Status bar: what the agent may do without asking right now.</summary>
+        internal void UpdateAgentPass()
+        {
+            var yolo = IsYolo;
+            var approval = ModelActions.Approval;
+            YoloItem.IsChecked = yolo;
+            AgentPassText.IsVisible = yolo || approval != null;
+            AgentPassText.Foreground = EditorTheme.Warning;
+            if (yolo)
+            {
+                AgentPassText.Text = "● YOLO mode";
+                ToolTip.SetTip(AgentPassText, "The AI agent changes this project and its model without asking, deleting included:\n"
+                    + string.Join("\n", _yolo.Of(ProjectKey).Select(a => a.Host + ": " + a.Model)) + "\n\nClick to switch it off.");
+            }
+            else if (approval != null)
+            {
+                AgentPassText.Text = $"● Request allowed, {Math.Max(1, (int)Math.Ceiling((approval.UntilUtc - DateTime.UtcNow).TotalMinutes))} min";
+                ToolTip.SetTip(AgentPassText, $"You allowed the agent to finish one request in {approval.Host} without asking again (never deleting).\n\nClick to end it now.");
+            }
+        }
+
+        /// <summary>Status line and %AppData%/Parametrus/agent-log/model-yyyyMMdd.jsonl: one line per change with the state before.</summary>
+        private void LogModelChange(JsonObject entry)
+        {
+            UpdateAgentPass();
+            var reason = (string)entry["reason"];
+            StatusText.Text = $"AI agent changed the {(string)entry["host"]} model" + (string.IsNullOrWhiteSpace(reason) ? "" : " (" + reason + ")")
+                + (entry["error"] != null ? " – with an error: " + (string)entry["error"] : "") + $". Undo it in {(string)entry["host"]}.";
+            try
+            {
+                var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Parametrus.Core.Compat.LegacyNames.AppFolder, "agent-log");
+                System.IO.Directory.CreateDirectory(dir);
+                entry["time"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, $"model-{DateTime.Now:yyyyMMdd}.jsonl"), entry.ToJsonString() + "\n");
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException) { StatusText.Text += " The log could not be written: " + ex.Message; }
         }
 
         /// <summary>An agent replaced the open graph (UI thread). Undo (Ctrl+Z) takes it back.</summary>
@@ -414,7 +563,11 @@ namespace Parametrus.Editor.Avalonia
             return new Parametrus.Core.Mcp.LiveApplyResult { Ok = true, Note = note };
         }
 
-        private void OnConnectAgent(object sender, RoutedEventArgs e) => _ = Dialog("Connect AI agent (MCP)", new McpInstallView(), "Close");
+        private async void OnConnectAgent(object sender, RoutedEventArgs e)
+        {
+            await Dialog("Connect AI agent (MCP)", new McpInstallView(), "Close");
+            RecheckMcp();
+        }
 
         private void ShowShortcuts() => _ = Dialog("Shortcuts", new ShortcutsView(), "OK");
 
@@ -473,8 +626,10 @@ namespace Parametrus.Editor.Avalonia
             McpText.Inlines.Clear();
             if (sessions.Count == 0)
             {
-                McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("○ AI agent: not connected") { Foreground = EditorTheme.TextDim });
-                ToolTip.SetTip(McpText, "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (Help > Connect AI agent).");
+                McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run(_mcpProblem == null ? "○ AI agent: not connected" : "⚠ AI agent: not connected (why?)") { Foreground = EditorTheme.TextDim });
+                ToolTip.SetTip(McpText, _mcpProblem ?? (_mcpTested
+                    ? "The server starts. AI programs read their settings only at start: restart Claude Desktop, Claude Code ... completely."
+                    : "No AI agent is connected through MCP.\nClick to connect Claude, Cursor, LM Studio ... (Help > Connect AI agent)."));
                 return;
             }
             var name = sessions.Count == 1
@@ -482,7 +637,8 @@ namespace Parametrus.Editor.Avalonia
                 : sessions.Count + " connected";
             McpText.Inlines.Add(new global::Avalonia.Controls.Documents.Run("● AI agent: " + name) { Foreground = EditorTheme.PortOut });
             ToolTip.SetTip(McpText, string.Join("\n", sessions.Select(s =>
-                $"{(string.IsNullOrWhiteSpace(s.Client) ? "MCP client" : s.Client)} ({s.Mode}), folders: {string.Join("; ", s.Roots)}")) + "\n\nClick to open Help > Connect AI agent.");
+                $"{(string.IsNullOrWhiteSpace(s.Client) ? "MCP client" : s.Client)} ({s.Mode}), folders: {string.Join("; ", s.Roots)}"))
+                + (_mcpProblem == null ? "" : "\n\n" + _mcpProblem) + "\n\nClick to open Help > Connect AI agent.");
         }
 
         private void OnHostTextClick(object sender, PointerReleasedEventArgs e)
@@ -561,8 +717,11 @@ namespace Parametrus.Editor.Avalonia
         private bool _reportPending;
         private string _hostSummary = "";
 
-        private void UpdateTitle() =>
+        private void UpdateTitle()
+        {
             Title = $"{Hosts.Primary.AppName} – {(_file == null ? "untitled" : Path.GetFileName(_file))}{(_canvas.IsDirty ? " *" : "")}";
+            UpdateAgentPass();
+        }
 
         // ------------------------------------------------------------------ inspector
 
@@ -595,7 +754,7 @@ namespace Parametrus.Editor.Avalonia
         {
             if (!await ConfirmDiscard()) return;
             _canvas.NewGraph();
-            _file = null;
+            NoFile();
             UpdateTitle();
         }
 
@@ -706,7 +865,7 @@ namespace Parametrus.Editor.Avalonia
             try
             {
                 if (!await ShowGraph(GraphSerializer.Deserialize(r.Json), askModelWriters: ask, showWarnings: ask)) return;
-                _file = null;
+                NoFile();
                 _suggestedName = Path.GetFileNameWithoutExtension(path) + ".prmtrs";
                 _canvas.IsDirty = true;
                 UpdateTitle();
@@ -829,7 +988,9 @@ namespace Parametrus.Editor.Avalonia
             {
                 GraphSerializer.Save(_canvas.Graph, path);
                 try { GraphHistory.Snapshot(path, "save"); } catch (Exception) { /* the history must never block saving */ }
+                var unsaved = _file == null ? _unsavedProject : null;
                 _file = path;
+                if (unsaved != null) _yolo.Rename(unsaved, ProjectKey);
                 _canvas.IsDirty = false;
                 UpdateTitle();
                 StatusText.Text = "Saved " + path;

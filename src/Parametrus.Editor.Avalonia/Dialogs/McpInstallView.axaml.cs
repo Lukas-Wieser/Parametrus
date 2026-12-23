@@ -25,6 +25,12 @@ namespace Parametrus.Editor.Avalonia
         public static bool LiveAllowed => AvaloniaEditor.ReadSetting(LiveKey) != "0";
         public static bool LiveSolve => AvaloniaEditor.ReadSetting(LiveSolveKey) != "0";
 
+        /// <summary>Setting "mcp.model": direct model changes by an agent, "confirm" or "direct"; anything else = off (default).</summary>
+        public const string ModelKey = "mcp.model";
+        private static readonly string[] ModelModes = { "off", "confirm", "direct" };       // order of ModelBox and of ModelChangeMode
+        public static Core.Modeling.ModelChangeMode ModelChanges =>
+            (Core.Modeling.ModelChangeMode)Math.Max(0, Array.IndexOf(ModelModes, AvaloniaEditor.ReadSetting(ModelKey)));
+
         /// <summary>The saved settings as <see cref="McpSettings"/> (also used at startup for the automatic connection).</summary>
         public static McpSettings LoadSettings()
         {
@@ -39,8 +45,11 @@ namespace Parametrus.Editor.Avalonia
             return s;
         }
 
-        /// <summary>Setting "mcp.autoconnect" = "1": the editor connects detected AI programs and repairs outdated entries at start.</summary>
+        /// <summary>Setting "mcp.autoconnect" = "1": the editor connects detected AI programs and repairs entries that cannot start any more.</summary>
         public const string AutoConnectKey = "mcp.autoconnect";
+        /// <summary>The server found next to this program or in the source checkout.</summary>
+        private McpLaunch _source;
+        /// <summary>What the clients should start (for a source checkout: the copy outside the build folder).</summary>
         private McpLaunch _launch;
         private bool _loading = true;
         private readonly System.Collections.ObjectModel.ObservableCollection<string> _roots = new System.Collections.ObjectModel.ObservableCollection<string>();
@@ -48,35 +57,41 @@ namespace Parametrus.Editor.Avalonia
         public McpInstallView()
         {
             InitializeComponent();
-            _launch = McpInstaller.Locate(AppContext.BaseDirectory);
+            _source = McpInstaller.Locate(AppContext.BaseDirectory);
+            _launch = McpServerCopy.Expected(_source);
             foreach (var r in LoadSettings().Roots) _roots.Add(r);
             RootList.ItemsSource = _roots;
             LiveBox.IsChecked = LiveAllowed;
             LiveSolveBox.IsChecked = LiveSolve;
+            ModelBox.SelectedIndex = (int)ModelChanges;
+            LiveSolveBox.IsEnabled = ModelBox.IsEnabled = LiveAllowed;
             ModeBox.SelectedIndex = AvaloniaEditor.ReadSetting(ModeKey) == "direct" ? 1 : 0;
             ReadOnlyBox.IsChecked = AvaloniaEditor.ReadSetting(ReadOnlyKey) == "1";
             ScriptsBox.IsChecked = AvaloniaEditor.ReadSetting(ScriptsKey) == "1";
             AutoConnectBox.IsChecked = AvaloniaEditor.ReadSetting(AutoConnectKey) == "1";
-            AutoConnectBox.IsCheckedChanged += (s, e) =>
+            AutoConnectBox.IsCheckedChanged += async (s, e) =>
             {
                 if (_loading) return;
                 AvaloniaEditor.WriteSetting(AutoConnectKey, AutoConnectBox.IsChecked == true ? "1" : "0");
                 // switching it on connects right away
                 if (AutoConnectBox.IsChecked == true && _launch.Found)
                 {
+                    if (!await Prepare()) return;
                     var r = McpInstaller.AutoConnect(_launch, Settings);
                     MessageText.Text = r.Count == 0 ? "Nothing to do: every AI program found here is connected." : string.Join("\n", r.Select(x => x.Message));
                     Refresh();
                 }
             };
             _roots.CollectionChanged += (s, e) => Changed();
-            LiveBox.IsCheckedChanged += (s, e) => { LiveSolveBox.IsEnabled = LiveBox.IsChecked == true; Changed(); };
+            LiveBox.IsCheckedChanged += (s, e) => { LiveSolveBox.IsEnabled = ModelBox.IsEnabled = LiveBox.IsChecked == true; Changed(); };
             LiveSolveBox.IsCheckedChanged += (s, e) => Changed();
+            ModelBox.SelectionChanged += (s, e) => Changed();
             ModeBox.SelectionChanged += (s, e) => Changed();
             ReadOnlyBox.IsCheckedChanged += (s, e) => Changed();
             ScriptsBox.IsCheckedChanged += (s, e) => Changed();
             _loading = false;
-            if (_launch.Found) ServerText.Text = "MCP server: " + string.Join(" ", new[] { _launch.Command }.Concat(_launch.Args));
+            if (_launch.Found) ServerText.Text = "MCP server: " + string.Join(" ", new[] { _launch.Command }.Concat(_launch.Args))
+                + (McpServerCopy.BuildDll(_source) is string built ? "\nA copy of the build in " + Path.GetDirectoryName(built) + ", replaced only by a build that starts." : "");
             else ServerText.Text = "The MCP server (parametrus-mcp) was not found next to this program. Use the release package, or build src/Parametrus.Mcp.";
             Refresh();
         }
@@ -104,6 +119,7 @@ namespace Parametrus.Editor.Avalonia
             AvaloniaEditor.WriteSetting(RootsKey, McpSettings.JoinRoots(s.Roots));
             AvaloniaEditor.WriteSetting(LiveKey, LiveBox.IsChecked == true ? "1" : "0");
             AvaloniaEditor.WriteSetting(LiveSolveKey, LiveSolveBox.IsChecked == true ? "1" : "0");
+            AvaloniaEditor.WriteSetting(ModelKey, ModelModes[Math.Max(0, ModelBox.SelectedIndex)]);
             AvaloniaEditor.WriteSetting(ModeKey, s.ApplyMode);
             AvaloniaEditor.WriteSetting(ReadOnlyKey, s.ReadOnly ? "1" : "0");
             AvaloniaEditor.WriteSetting(ScriptsKey, s.AllowScripts ? "1" : "0");
@@ -117,7 +133,8 @@ namespace Parametrus.Editor.Avalonia
             foreach (var c in McpInstaller.Clients())
             {
                 var status = McpInstaller.Status(c, _launch);
-                string text = status == McpStatus.Installed ? "connected" : status == McpStatus.Outdated ? "connected to another file - update" :
+                var broken = McpInstaller.Broken(c);
+                string text = broken != null ? "cannot start (" + broken + ") - update" : status == McpStatus.Installed ? "connected" : status == McpStatus.Outdated ? "connected to another file - update" :
                               status == McpStatus.Unreadable ? "settings file is not valid JSON" : c.Detected ? "not connected" : "not found on this computer";
                 var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
                 var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -138,14 +155,27 @@ namespace Parametrus.Editor.Avalonia
             SnippetBox.Text = _launch.Found ? McpInstaller.Snippet(_launch, Settings) : "";
         }
 
-        private void OnConnect(object sender, RoutedEventArgs e)
+        /// <summary>Tests the server (and refreshes the copy of a build); false and the reason in the message line when it does not start.</summary>
+        private async System.Threading.Tasks.Task<bool> Prepare()
+        {
+            MessageText.Text = "Testing the server…";
+            var source = _source;
+            var p = await System.Threading.Tasks.Task.Run(() => McpServerCopy.Prepare(source));
+            MessageText.Text = p.Problem ?? "";
+            if (p.Launch.Found) _launch = p.Launch;
+            return p.Launch.Found;
+        }
+
+        private async void OnConnect(object sender, RoutedEventArgs e)
         {
             var c = (McpClient)((Button)sender).Tag;
             var s = Settings;
             var missing = s.Roots.FirstOrDefault(r => !Directory.Exists(r));
             if (missing != null) { MessageText.Text = "The folder does not exist: " + missing; return; }
+            if (!await Prepare()) return;
+            var note = MessageText.Text;
             var r = McpInstaller.Install(c, _launch, s);
-            MessageText.Text = r.Message + (r.Ok ? "\nRestart " + c.Name + " now - it connects to Parametrus only after a restart." : "");
+            MessageText.Text = (note.Length > 0 ? note + "\n" : "") + r.Message + (r.Ok ? "\nRestart " + c.Name + " now - it connects to Parametrus only after a restart." : "");
             Refresh();
         }
 
@@ -170,10 +200,15 @@ namespace Parametrus.Editor.Avalonia
             if (RootList.SelectedItem is string r) _roots.Remove(r);
         }
 
-        private async void OnCopySnippet(object sender, RoutedEventArgs e) => await Copy(SnippetBox.Text);
+        private async void OnCopySnippet(object sender, RoutedEventArgs e)
+        {
+            if (_launch.Found && await Prepare()) await Copy(SnippetBox.Text);
+        }
 
-        private async void OnCopyCommand(object sender, RoutedEventArgs e) =>
-            await Copy(_launch.Found ? McpInstaller.ClaudeCodeCommand(_launch, Settings) : "");
+        private async void OnCopyCommand(object sender, RoutedEventArgs e)
+        {
+            if (_launch.Found && await Prepare()) await Copy(McpInstaller.ClaudeCodeCommand(_launch, Settings));
+        }
 
         private async System.Threading.Tasks.Task Copy(string text)
         {
