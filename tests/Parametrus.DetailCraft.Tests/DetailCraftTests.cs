@@ -89,7 +89,7 @@ namespace Parametrus.DetailCraft.Tests
                     var key = (string)a["id"];
                     if (!Members.TryGetValue(key, out var m)) return Fail($"No member \"{key}\".");
                     if (!preview) foreach (var kv in a) if (kv.Key != "id") m[kv.Key] = kv.Value.DeepClone();
-                    var d = new JsonObject { ["id"] = key, ["type"] = m["type"].DeepClone(), ["profile"] = m["profile"].DeepClone(), ["start"] = m["start"].DeepClone(), ["end"] = m["end"].DeepClone() };
+                    var d = new JsonObject { ["id"] = key, ["mark"] = "b" + key.Substring(1), ["type"] = m["type"].DeepClone(), ["profile"] = m["profile"].DeepClone(), ["start"] = m["start"].DeepClone(), ["end"] = m["end"].DeepClone() };
                     return Ok(preview ? new JsonObject { ["preview"] = true, ["would"] = d } : d);
                 case "detail_member_delete":
                     foreach (var i in (JsonArray)a["ids"]) Members.Remove((string)i);
@@ -269,6 +269,49 @@ namespace Parametrus.DetailCraft.Tests
         }
 
         [Fact]
+        public void Plate_RectangleIsOneMember_NotchedOutlineSeveral_SlantedShapesAreRefused()
+        {
+            var g = new NodeGraph();
+            var n = g.Add(new DcPlateNode());
+            void Outline(params double[] xy) => n.Inputs.First(i => i.Name == "Outline").PersistentData =
+                DataTree.FromList(Enumerable.Range(0, xy.Length / 2).Select(i => (object)new Point3(xy[2 * i], xy[2 * i + 1], 1000)).ToList());
+            Outline(0, 0, 1000, 0, 1000, 300, 0, 300);
+            g.Solve();
+            var m = Assert.Single(_studio.Members).Value;
+            Assert.Equal("plate", (string)m["type"]);
+            Assert.Equal("PL20x300", (string)m["profile"]);
+            Assert.Equal(new[] { 0.0, 150, 1000 }, ((JsonArray)m["start"]).Select(v => (double)v));
+            Assert.Equal(new[] { 1000.0, 150, 1000 }, ((JsonArray)m["end"]).Select(v => (double)v));
+            Assert.Equal(0.0, (double)m["rotation"]);
+
+            Outline(0, 0, 1000, 0, 1000, 300, 600, 300, 600, 500, 0, 500);        // L-shaped landing
+            Solve(g, n);
+            Assert.Equal(2, _studio.Members.Count);
+            Assert.Equal("Plate 'b1,b2'", n.Outputs[0].Data.AllData().Single().ToString());
+
+            _studio.Members.Clear();
+            Outline(0, 0, 1000, 0, 700, 300, 0, 300);                             // gusset
+            Solve(g, n);
+            Assert.Contains("only rectangles and right-angled outlines", Messages(n));
+        }
+
+        [Fact]
+        public void Plates_CoverTheOutline_AlsoInclined()
+        {
+            var parts = DetailCraftPlates.Of(new[] { new Point3(0, 0, 0), new Point3(2000, 0, 1500), new Point3(2000, 200, 1500), new Point3(0, 200, 0) }, "PL10*200", "FRONT");
+            var (profile, p) = Assert.Single(parts);
+            Assert.Equal("PL10x200", profile.Name);
+            Assert.Equal(2500, (p.End - p.Start).Length, 2);
+            Assert.True(p.Start.Z > 0 && p.Start.X < 0);                            // FRONT: half the thickness along the upward normal
+
+            // a U shape (as a notched landing): the plate areas add up to the outline's
+            var u = DetailCraftPlates.Of(new[] { new Point3(0, 0, 0), new Point3(3000, 0, 0), new Point3(3000, 1000, 0), new Point3(2000, 1000, 0),
+                new Point3(2000, 400, 0), new Point3(1000, 400, 0), new Point3(1000, 1000, 0), new Point3(0, 1000, 0) }, "PL5");
+            Assert.Equal(3, u.Count);
+            Assert.Equal(2400000, u.Sum(x => (x.Placement.End - x.Placement.Start).Length * x.Profile.B), 0);
+        }
+
+        [Fact]
         public void TekLaFilesLoadTheDetailCraftNodes() =>
             Assert.Contains("detailcraft.struct.beam", HostNodes.Equivalents("tekla.model.beam"));
 
@@ -321,7 +364,7 @@ namespace Parametrus.DetailCraft.Tests
 
         /// <summary>Only when CadCraft Studio runs with DetailCraft open and editing allowed (CADCRAFT_CONNECT_FILE).</summary>
         [Fact]
-        public void Live_BeamAndColumn()
+        public void Live_AllMemberNodes()
         {
             var file = Environment.GetEnvironmentVariable("CADCRAFT_CONNECT_FILE");
             if (string.IsNullOrEmpty(file) || !File.Exists(file)) return;
@@ -329,7 +372,21 @@ namespace Parametrus.DetailCraft.Tests
             var (g, beam) = BeamGraph();
             var column = g.Add(new DcColumnNode());
             Set(column, "Base", new Point3(0, 0, 0));
+            var plate = g.Add(new DcPlateNode());                    // inclined, to see that DetailCraft keeps the line
+            plate.Inputs.First(i => i.Name == "Outline").PersistentData = DataTree.FromList(new List<object>
+                { new Point3(0, 2000, 0), new Point3(1000, 2000, 750), new Point3(1000, 2300, 750), new Point3(0, 2300, 0) });
+            var poly = g.Add(new DcPolyBeamNode());
+            poly.Inputs.First(i => i.Name == "Points").PersistentData = DataTree.FromList(new List<object>
+                { new Point3(0, 3000, 0), new Point3(0, 3000, 1000), new Point3(1500, 3000, 2000), new Point3(2500, 3000, 2000) });
             g.Solve();
+            var made = new[] { plate, (Node)poly }.Select(n => ((DcMember)n.Outputs[0].Data.AllData().Single()).Id).ToList();   // ids: marks are renumbered
+            foreach (var n in new[] { plate, (Node)poly })
+            {
+                Set(n, "Material", "S235JR");
+                Solve(g, n);
+                Assert.DoesNotContain("left as it is", Messages(n));
+            }
+            Assert.Equal(made, new[] { plate, (Node)poly }.Select(n => ((DcMember)n.Outputs[0].Data.AllData().Single()).Id));
             Assert.True(beam.Outputs[0].Data.DataCount == 1, Messages(beam));
             Assert.True(column.Outputs[0].Data.DataCount == 1, Messages(column));
             var id = ((DcMember)beam.Outputs[0].Data.AllData().Single()).Id;
@@ -340,7 +397,7 @@ namespace Parametrus.DetailCraft.Tests
             Assert.Equal(id, ((DcMember)beam.Outputs[0].Data.AllData().Single()).Id);
             Assert.DoesNotContain("left as it is", Messages(beam));
 
-            foreach (var n in new[] { beam, column })
+            foreach (var n in new[] { beam, column, plate, (Node)poly })
             {
                 ((INodeCommands)n).GetCommands().First(c => c.Name.StartsWith("Delete created")).Execute();
                 Assert.Null(DetailCraftContext.Connection.LastError);

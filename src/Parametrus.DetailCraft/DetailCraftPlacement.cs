@@ -66,6 +66,10 @@ namespace Parametrus.DetailCraft
             return members;
         }
 
+        /// <summary>A flat plate member whose thickness lies along <paramref name="normal"/>, centred on its line.</summary>
+        internal static DcPlacement Flat(Point3 start, Point3 end, Vector3 normal, DcProfile profile) =>
+            InDetailCraft(start, end, new Vector3(0, 0, 0), normal, profile);
+
         /// <summary>Offset of the section from the input line and its axes, as member_frame in profiles.py.</summary>
         private static (Vector3 off, Vector3 u, Vector3 v) Frame(Point3 start, Point3 end, DcProfile profile, string rotation,
             double rotationOffset, string plane, double planeOffset, string depth, double depthOffset)

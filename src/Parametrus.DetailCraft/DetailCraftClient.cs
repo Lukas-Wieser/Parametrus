@@ -59,7 +59,7 @@ namespace Parametrus.DetailCraft
 
     /// <summary>
     /// Speaks the bridge commands of the shared bake nodes (beam, column, delete) and turns them into DetailCraft's
-    /// member tools (a poly beam is one beam per segment). Every change is one undo step in DetailCraft.
+    /// member tools (a poly beam is one beam per segment, a contour plate one or more flat plates). Every change is one undo step in DetailCraft.
     /// </summary>
     public sealed class DetailCraftClient : BridgeClient
     {
@@ -78,6 +78,7 @@ namespace Parametrus.DetailCraft
                     case "beam": return Member("beam", args);
                     case "column": return Member("column", args);
                     case "polybeam": return PolyBeam(args);
+                    case "plate": return Plate(args);
                     case "delete": return Delete(args);
                     case "doc.recompute": return null;
                     default: throw new BridgeException($"'{cmd}' is not supported for DetailCraft yet.");
@@ -131,12 +132,38 @@ namespace Parametrus.DetailCraft
             }
             catch (ArgumentException ex) { throw new BridgeException(ex.Message); }
 
+            var answer = Many("beam", "polybeam", a, segments.Select(p => (profile, p)).ToList());
+            if (D(a["radius"]) > 0 && segments.Count > 1)
+                answer["warning"] = ((string)answer["warning"] + " The poly beam is made of straight beams, the arc radius is not applied.").Trim();
+            return answer;
+        }
+
+        /// <summary>A rectangle is one plate member, a right-angled outline several (see <see cref="DetailCraftPlates"/>).</summary>
+        private JsonNode Plate(JsonObject a)
+        {
+            List<(DcProfile, DcPlacement)> parts;
+            try
+            {
+                parts = DetailCraftPlates.Of((a["points"] as JsonArray ?? new JsonArray()).Select(P).ToList(), (string)a["profile"],
+                    (string)a["depth"], D(a["depth_offset"]));
+            }
+            catch (ArgumentException ex) { throw new BridgeException(ex.Message); }
+
+            var answer = Many("plate", "plate", a, parts);
+            if ((a["chamfers"] as JsonArray)?.Any(c => D(c) > 0) == true)
+                answer["warning"] = ((string)answer["warning"] + " Plate chamfers are not applied in DetailCraft.").Trim();
+            return answer;
+        }
+
+        /// <summary>One node object made of several members: the key is the keys of all of them.</summary>
+        private JsonObject Many(string memberType, string objectType, JsonObject a, List<(DcProfile Profile, DcPlacement Placement)> parts)
+        {
             var previous = ((string)a["name"])?.Split('|') ?? new string[0];
             var made = new List<JsonNode>();
             try
             {
-                for (int i = 0; i < segments.Count; i++)
-                    made.Add(Place("beam", a, profile, segments[i], i < previous.Length ? previous[i] : null));
+                for (int i = 0; i < parts.Count; i++)
+                    made.Add(Place(memberType, a, parts[i].Profile, parts[i].Placement, i < previous.Length ? previous[i] : null));
             }
             catch
             {
@@ -145,15 +172,14 @@ namespace Parametrus.DetailCraft
                 catch (Exception) { /* the first error is the one to report */ }
                 throw;
             }
-            if (previous.Length > segments.Count)
-                Delete(new JsonObject { ["names"] = new JsonArray(previous.Skip(segments.Count).Select(k => (JsonNode)k).ToArray()) });
+            if (previous.Length > parts.Count)
+                Delete(new JsonObject { ["names"] = new JsonArray(previous.Skip(parts.Count).Select(k => (JsonNode)k).ToArray()) });
 
             var warnings = made.Select(m => (string)m["warning"]).Where(w => w.Length > 0).ToList();
-            if (D(a["radius"]) > 0 && segments.Count > 1) warnings.Add("The poly beam is made of straight beams, the arc radius is not applied.");
             return new JsonObject
             {
                 ["id"] = string.Join(",", made.Select(m => (string)m["id"])), ["key"] = string.Join("|", made.Select(m => (string)m["key"])),
-                ["type"] = "polybeam", ["mark"] = string.Join(",", made.Select(m => (string)m["mark"]).Distinct()), ["warning"] = string.Join(" ", warnings),
+                ["type"] = objectType, ["mark"] = string.Join(",", made.Select(m => (string)m["mark"]).Distinct()), ["warning"] = string.Join(" ", warnings),
             };
         }
 

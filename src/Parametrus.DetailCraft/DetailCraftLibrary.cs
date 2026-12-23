@@ -34,7 +34,7 @@ namespace Parametrus.DetailCraft
         {
             var parts = (key ?? "").Split('|').Select(DcKey.Parse).ToList();
             if (parts.Any(k => k == null)) return new DcMember(key);
-            return new DcMember(string.Join(",", parts.Select(k => k.Id)), key, parts.Count > 1 ? "polybeam" : parts[0].Type);
+            return new DcMember(string.Join(",", parts.Select(k => k.Id)), key, parts.Count > 1 && parts[0].Type == "beam" ? "polybeam" : parts[0].Type);
         }
 
         public bool Equals(DcMember other) => other != null && other.Id == Id;
