@@ -212,16 +212,16 @@ namespace Parametrus.Core.Mcp
                         var i = _host.GetInfo();
                         return new JsonObject { ["ok"] = true, ["enabled"] = i.Enabled, ["file"] = i.File, ["dirty"] = i.Dirty, ["solving"] = i.Solving };
                     case "get":
-                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
+                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (AI agent > Connect AI agent).");
                         var text = _host.GetText();
                         return new JsonObject { ["ok"] = true, ["text"] = text, ["hash"] = LiveEditor.Hash(text) };
                     case "set":
-                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
+                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (AI agent > Connect AI agent).");
                         var res = _host.Apply((string)req["text"] ?? "", (string)req["reason"], (string)req["expect_hash"]);
                         return new JsonObject { ["ok"] = res.Ok, ["error"] = res.Error, ["note"] = res.Note };
                     case "layout":
                     case "image":
-                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
+                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (AI agent > Connect AI agent).");
                         var answer = (string)req["op"] == "layout" ? _host.Layout(req) : _host.Image(req);
                         answer["ok"] = true;
                         return answer;

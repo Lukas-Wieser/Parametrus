@@ -46,7 +46,7 @@ Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-; AI agents: add the MCP server to Claude Desktop (merged into its settings, backup first). Other programs, folder and options: Parametrus > Help > Connect AI agent (MCP).
+; AI agents: add the MCP server to Claude Desktop (merged into its settings, backup first). Other programs, folder and options: Parametrus > AI agent > Connect AI agent (MCP).
 Name: "mcp"; Description: "Connect Claude Desktop to Parametrus (AI agent, MCP server)"; GroupDescription: "AI agents:"; Flags: unchecked
 
 [InstallDelete]
@@ -88,7 +88,7 @@ begin
   Info := TNewStaticText.Create(McpFoldersPage);
   Info.Parent := McpFoldersPage.Surface;
   Info.Caption := 'The agent can read and change the Parametrus graphs (.prmtrs) in these folders. One folder per line. ' +
-                  'You can change the list later in Parametrus (Help > Connect AI agent).';
+                  'You can change the list later in Parametrus (AI agent > Connect AI agent).';
   Info.AutoSize := False;
   Info.WordWrap := True;
   Info.Width := McpFoldersPage.SurfaceWidth;

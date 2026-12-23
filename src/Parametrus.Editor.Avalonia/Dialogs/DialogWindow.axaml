@@ -12,9 +12,12 @@
         x:Class="Parametrus.Editor.Avalonia.DialogWindow"
         Title="Parametrus" SizeToContent="WidthAndHeight" CanResize="False"
         WindowStartupLocation="CenterOwner">
-  <StackPanel Margin="12" Spacing="10">
-    <ContentControl x:Name="Body" />
+  <!-- on a small screen (ScreenFit) the content scrolls and the buttons stay visible -->
+  <DockPanel Margin="12">
     <!-- buttons are added by code (text and count differ per dialog) -->
-    <StackPanel x:Name="ButtonBar" Classes="dialogButtons" />
-  </StackPanel>
+    <StackPanel x:Name="ButtonBar" DockPanel.Dock="Bottom" Classes="dialogButtons" Margin="0,10,0,0" />
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" AllowAutoHide="False">
+      <ContentControl x:Name="Body" />
+    </ScrollViewer>
+  </DockPanel>
 </Window>

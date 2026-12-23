@@ -12,7 +12,13 @@
         x:Class="Parametrus.Editor.Avalonia.ComponentPropertiesDialog"
         Title="Custom node properties" Width="480" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner">
-  <Grid Margin="12" ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+  <DockPanel Margin="12">
+  <StackPanel DockPanel.Dock="Bottom" Classes="dialogButtons" Margin="0,8,0,0">
+    <Button x:Name="OkButton" Content="OK" IsDefault="True" Click="OnOk" />
+    <Button Content="Cancel" IsCancel="True" Click="OnCancel" />
+  </StackPanel>
+  <ScrollViewer AllowAutoHide="False">
+  <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
     <TextBlock Grid.Row="0" Classes="formLabel" Text="Name" />
     <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" Margin="0,3" ToolTip.Tip="Shown as node title and in the node search" />
     <TextBlock Grid.Row="1" Classes="formLabel" Text="Category" />
@@ -27,10 +33,7 @@
     <!-- inputs / outputs of the custom node (filled by code) -->
     <TextBlock Grid.Row="5" Grid.ColumnSpan="2" x:Name="PortsText" Classes="hint" Margin="0,6,0,4" />
     <CheckBox Grid.Row="6" Grid.ColumnSpan="2" x:Name="SaveBox" Margin="0,4" ToolTip.Tip="Without this the node only lives in the current .prmtrs file." />
-
-    <StackPanel Grid.Row="7" Grid.ColumnSpan="2" Classes="dialogButtons" Margin="0,8,0,0">
-      <Button x:Name="OkButton" Content="OK" IsDefault="True" Click="OnOk" />
-      <Button Content="Cancel" IsCancel="True" Click="OnCancel" />
-    </StackPanel>
   </Grid>
+  </ScrollViewer>
+  </DockPanel>
 </Window>

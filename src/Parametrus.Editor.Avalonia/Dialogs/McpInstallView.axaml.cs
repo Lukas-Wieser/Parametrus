@@ -16,7 +16,7 @@ using Parametrus.Core.Mcp;
 
 namespace Parametrus.Editor.Avalonia
 {
-    /// <summary>Help &gt; Connect AI agent (MCP): one click per AI program (merged into its configuration file, with backup).</summary>
+    /// <summary>AI agent &gt; Connect AI agent (MCP): one click per AI program (merged into its configuration file, with backup).</summary>
     public partial class McpInstallView : UserControl
     {
         private const string RootKey = "mcp.root", RootsKey = "mcp.roots", ModeKey = "mcp.mode", ReadOnlyKey = "mcp.readonly", ScriptsKey = "mcp.scripts";

@@ -6,7 +6,7 @@
   License, v. 2.0. If a copy of the MPL was not distributed with this
   file, You can obtain one at https://mozilla.org/MPL/2.0/.
 -->
-<!-- Help > Connect AI agent (MCP): puts the Parametrus MCP server into the settings of Claude Desktop, Claude Code, Cursor, LM Studio ... -->
+<!-- AI agent > Connect AI agent (MCP): puts the Parametrus MCP server into the settings of Claude Desktop, Claude Code, Cursor, LM Studio ... -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Parametrus.Editor.Avalonia.McpInstallView">

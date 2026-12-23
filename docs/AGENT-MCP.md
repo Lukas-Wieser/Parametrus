@@ -10,7 +10,7 @@ agent panel (later phase) will use the same tools.
 
 ## Connect it to your AI program (one click)
 
-- **In Parametrus:** Help > *Connect AI agent (MCP)…* lists Claude Desktop, Claude Code, Cursor, LM Studio and Windsurf (found on this
+- **In Parametrus:** *AI agent > Connect AI agent (MCP)…* lists Claude Desktop, Claude Code, Cursor, LM Studio and Windsurf (found on this
   computer or not), lets you choose the folders the agent may use (a list: *Add folder…* / *Remove*), the apply mode (propose first / write directly), read-only and
   script permission, and connects with *Connect*. The entry `parametrus` is **merged** into the program's settings file (other servers
   and settings stay), the old file is copied to `<file>.parametrus-backup-<time>` first (the last five are kept), and a file that is not
@@ -149,7 +149,7 @@ computer). The pipe name and a secret token are in `%AppData%\Parametrus\editor\
   after the agent read it (the agent reads again).
 - The editor decides about solving (setting *Solve after a change by the agent*): never when the graph writes to Tekla/FreeCAD/Blender
   (Run on) - the user presses F5. Script nodes the agent added or changed are blocked until the user allows them (right click).
-- The user switches live access off in Help > Connect AI agent ("The agent may work on the project open in this editor").
+- The user switches live access off in AI agent > Connect AI agent ("The agent may work on the project open in this editor").
 - The open project is reachable even when it lies outside the shared folders; other files only inside them.
 
 Not in this step: version dialog in the editor, selection / errors / preview state of the open editor, the editor's own chat panel.

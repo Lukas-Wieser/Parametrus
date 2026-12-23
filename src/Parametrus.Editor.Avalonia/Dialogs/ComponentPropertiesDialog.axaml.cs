@@ -35,6 +35,7 @@ namespace Parametrus.Editor.Avalonia
         {
             _def = def;
             InitializeComponent();
+            ScreenFit.Attach(this);
             Title = isNew ? "Create custom node" : "Custom node properties";
             OkButton.Content = isNew ? "Create" : "OK";
             NameBox.Text = def.Name ?? "";

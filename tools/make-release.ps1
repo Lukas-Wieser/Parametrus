@@ -10,7 +10,7 @@ $out = Join-Path $root 'publish\win-x64'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 dotnet publish (Join-Path $root 'src\Parametrus\Parametrus.csproj') -c Release -f net48 -r win-x64 --self-contained false -p:Version=$Version -p:ParametrusRelease=true -o $out
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
-# MCP server for AI agents (Claude Desktop, ...): self-contained single file in the folder "mcp" (no .NET runtime needed); Help > Connect AI agent (MCP) and the installer connect it
+# MCP server for AI agents (Claude Desktop, ...): self-contained single file in the folder "mcp" (no .NET runtime needed); AI agent > Connect AI agent (MCP) and the installer connect it
 $mcp = Join-Path $out 'mcp'
 dotnet publish (Join-Path $root 'src\Parametrus.Mcp\Parametrus.Mcp.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$Version -o $mcp
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish (parametrus-mcp) failed ($LASTEXITCODE)" }

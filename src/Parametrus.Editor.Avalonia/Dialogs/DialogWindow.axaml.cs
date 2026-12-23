@@ -28,6 +28,7 @@ namespace Parametrus.Editor.Avalonia
             InitializeComponent();
             Title = title;
             Setup();
+            ScreenFit.Attach(this);
         }
 
         private void Setup()

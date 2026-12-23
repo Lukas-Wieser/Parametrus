@@ -61,6 +61,7 @@ namespace Parametrus.Editor.Avalonia
         {
             _chosen = chosen;
             InitializeComponent();
+            ScreenFit.Attach(this);
             Icon = AvaloniaEditor.Icon();
             _model = new HostPickerModel(hosts, last);
             DataContext = _model;

@@ -12,7 +12,8 @@
              xmlns:local="using:Parametrus.Editor.Avalonia"
              x:Class="Parametrus.Editor.Avalonia.ShortcutsView"
              x:DataType="local:ShortcutsView">
-  <ScrollViewer MaxHeight="560" Width="560">
+  <!-- no own height limit: the dialog scrolls when the screen is too small -->
+  <ScrollViewer Width="560">
     <ItemsControl ItemsSource="{Binding Items}" Grid.IsSharedSizeScope="True">
       <ItemsControl.ItemTemplate>
         <DataTemplate x:DataType="local:Shortcut">

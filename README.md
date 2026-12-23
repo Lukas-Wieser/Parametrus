@@ -61,7 +61,7 @@ Blender are installed automatically; restart FreeCAD once afterwards.
 Windows packages are on the [releases page](https://github.com/Lukas-Wieser/Parametrus/releases). v0.4.2 and older still
 carry the former name *Nodus*.
 
-**With an AI agent:** *Help → Connect AI agent (MCP)…* connects Claude Desktop, Claude Code, Cursor, LM Studio or
+**With an AI agent:** *AI agent → Connect AI agent (MCP)…* connects Claude Desktop, Claude Code, Cursor, LM Studio or
 Windsurf. Any other MCP client works too, see [AGENT-MCP.md](docs/AGENT-MCP.md).
 
 ## Host programs
