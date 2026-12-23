@@ -73,7 +73,7 @@ its system prompt from the same text plus the open file and node types.
 | `history_list`, `history_diff`, `history_restore` | Versions of the file, differences, take a change back. |
 
 Solving for the agent (`node_output`, `graph_validate solve`) is a normal solve on a **separate copy** of the file with every
-node that talks to a host program switched off (Tekla/FreeCAD/Blender nodes, bake and Get Property nodes, unknown nodes).
+node that talks to a host program switched off, also inside custom nodes (Tekla/FreeCAD/Blender nodes, bake and Get Property nodes, unknown nodes).
 All pure computation runs, so the agent can look at intermediate values; nothing is created in a model and no bridge is
 contacted. Editing a graph (`graph_patch`) never solves at all.
 

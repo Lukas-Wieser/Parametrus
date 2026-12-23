@@ -16,6 +16,22 @@ texts) in Tekla. A [DetailCraft](#detailcraft-setup-prototype) host exists as a 
 
 ![Parametrus editor with a portal frame, connected to Blender](docs/images/editor-blender.png)
 
+## Why a node graph instead of a plain CAD MCP server
+
+A plain MCP server for a CAD program lets an AI call the program's functions one by one. With Parametrus the AI builds or
+changes a node graph, and the graph builds the model.
+
+- **The logic stays.** The result is a `.prmtrs` file, not a chat history: open it, change a parameter and solve again,
+  without any AI.
+- **Changes update the model.** Solving again updates the objects the graph created before instead of adding new ones.
+- **One graph, many parts.** Repetitions and variants are lists in the graph, not one tool call per part.
+- **The AI does not write into the model.** Its [MCP tools](docs/AGENT-MCP.md) read and edit graphs only. By default it has
+  to preview a change before writing it, and after a change the editor does not solve a graph that writes into a model:
+  you press F5.
+- **Checked before anything is created.** The AI can validate a graph and look at computed values without a CAD program.
+- **Changes can be taken back.** Undo in the editor, and a version history for saved graphs.
+- **Not tied to one program.** The same graph runs in Tekla Structures, FreeCAD and Blender (DetailCraft as a prototype).
+
 ## Quick start
 
 ```bash
