@@ -68,6 +68,11 @@ namespace Parametrus.Core.Mcp
         JsonObject Layout(JsonObject request);
         /// <summary>Picture of the open graph (or of <c>text</c>): <c>{"png": base64, "width", "height", "scale", "legend"}</c>.</summary>
         JsonObject Image(JsonObject request);
+        /// <summary>
+        /// Direct work on the model in the host program (see <see cref="Parametrus.Core.Modeling.ModelActions"/>). May take as long
+        /// as the user needs to answer a confirmation. Refusals are thrown.
+        /// </summary>
+        JsonObject Model(JsonObject request);
     }
 
     public static class LiveEditor
@@ -129,7 +134,7 @@ namespace Parametrus.Core.Mcp
 
     /// <summary>
     /// The live service of the editor: a named pipe on which an agent (the MCP server) reads and changes the project that is open
-    /// in the editor. One JSON line per request and per reply: info, get, set, layout, image. The pipe name and a secret token are published in a
+    /// in the editor. One JSON line per request and per reply: info, get, set, layout, image, model. The pipe name and a secret token are published in a
     /// file under %AppData% (only the user can read it); requests without the token are refused.
     /// </summary>
     public sealed class LiveEditorServer : IDisposable
@@ -219,6 +224,10 @@ namespace Parametrus.Core.Mcp
                         if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
                         var res = _host.Apply((string)req["text"] ?? "", (string)req["reason"], (string)req["expect_hash"]);
                         return new JsonObject { ["ok"] = res.Ok, ["error"] = res.Error, ["note"] = res.Note };
+                    case "model":
+                        if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
+                        var done = _host.Model(req["request"] as JsonObject ?? new JsonObject());
+                        return new JsonObject { ["ok"] = true, ["result"] = done };
                     case "layout":
                     case "image":
                         if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");

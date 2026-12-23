@@ -18,6 +18,7 @@ import json
 import math
 import os
 import socket
+import sys
 import threading
 import time
 import traceback
@@ -29,8 +30,9 @@ import FreeCAD as App
 import parametrus_profiles as profiles
 import parametrus_ifc
 import parametrus_aet
+import parametrus_model
 
-VERSION = "0.8.17"
+VERSION = "0.8.18"
 DEFAULT_PORT = 47800
 _server = None
 
@@ -617,11 +619,7 @@ def member(a, default_ifc):
         _set(o, "Placement", placement(list(origin), list(u), list(v)))
         _set(o, "Label", label)
         _ifc_attributes(o, ifc, prof[2], parametrus_ifc.member_quantities(sec, length, a.get("material")), a)
-        args = json.dumps(dict({k: v for k, v in a.items() if k not in ("name", "owner", "group", "progress")}, _ifc=default_ifc), default=str)
-        if ARGS not in o.PropertiesList:
-            o.addProperty("App::PropertyString", ARGS, "Parametrus", "Arguments of this shared member (to make it a part of its own)")
-            o.setEditorMode(ARGS, 2)
-        _set(o, ARGS, args)
+        parametrus_model.keep_args(o, a, default_ifc)      # to make it a part of its own (unshare) or change its section
         return info(o)
     if o is not None:
         base = o.Base
@@ -650,6 +648,7 @@ def member(a, default_ifc):
     _set(o, "IfcType", ifc)
     _apply_common(d, o, a)
     _ifc_attributes(o, ifc, prof[2], parametrus_ifc.member_quantities(_section(prof, base), length, a.get("material")), a)
+    parametrus_model.keep_args(o, a, default_ifc)
     return info(o)
 
 
@@ -856,6 +855,7 @@ def plate(a):
     _apply_common(d, o, a)
     _ifc_attributes(o, ifc, a.get("profile", "PL20"),
                     parametrus_ifc.plate_quantities(base_pts, t, a.get("material")), a)
+    parametrus_model.keep_args(o, a, "Plate")
     return info(o)
 
 
@@ -1071,7 +1071,7 @@ def get_props(a):
     if o is None:
         raise ValueError("Object '%s' not found" % a["name"])
     t = _target(o)
-    names = a.get("props") or [n for n in o.PropertiesList if n != OWNER] + [n for n in t.PropertiesList if n not in o.PropertiesList and n not in ("NodusShareKey", OWNER)]
+    names = a.get("props") or [n for n in o.PropertiesList if n not in (OWNER, ARGS)] + [n for n in t.PropertiesList if n not in o.PropertiesList and n not in ("NodusShareKey", OWNER, ARGS)]
     def val(n):
         if n in o.PropertiesList:
             return to_json(getattr(o, n))
@@ -1139,6 +1139,7 @@ def _prop_type(hint, value):
 
 
 OWNER = "ParametrusOwner"
+FREE = "free:"          # tag of a part no graph manages: "free:<node>" = released by that node, "free:" = made by an agent
 
 
 def _owns(o, owner):
@@ -1147,7 +1148,7 @@ def _owns(o, owner):
     if not owner:
         return True
     if OWNER in o.PropertiesList:
-        return o.getPropertyByName(OWNER) == owner
+        return o.getPropertyByName(OWNER) in (owner, FREE + owner)
     # object of an older bridge without owner tag: only a top-level part, never a master, profile or boolean input
     return "NodusShareKey" not in o.PropertiesList and all(
         x.TypeId == "App::DocumentObjectGroup" and x.Name != "NodusShared" for x in o.InList)
@@ -1475,6 +1476,8 @@ def export_ifc(a):
     return {"path": a["path"], "objects": export([o for o in objs if o is not None], a["path"])}
 
 
+BRIDGE = sys.modules[__name__]
+
 COMMANDS = {
     "ping": lambda a: {"bridge": VERSION, "freecad": ".".join(App.Version()[:3]), "gui": bool(App.GuiUp), "doc": doc_info(a)},
     "doc.info": doc_info,
@@ -1498,6 +1501,12 @@ COMMANDS = {
     "selection": selection,
     "ifc.export": export_ifc,
     "cutplane": _owned(cutplane),
+    "model.info": lambda a: parametrus_model.info(BRIDGE, a),
+    "model.list": lambda a: parametrus_model.list_parts(BRIDGE, a),
+    "model.get": lambda a: parametrus_model.get_parts(BRIDGE, a),
+    "model.select": lambda a: parametrus_model.select(BRIDGE, a),
+    "model.apply": lambda a: parametrus_model.apply(BRIDGE, a),
+    "model.release": lambda a: parametrus_model.release(BRIDGE, a),
     "aet.info": parametrus_aet.available,
     "aet.bolts": _owned(lambda a: parametrus_aet.bolts(a, doc, find, _put_in_group, recompute_touched, unshare_fn=lambda d, o: unshare(d, o) if shared_link(o) else None, shared_fn=shared_link)),
 }
@@ -1508,7 +1517,7 @@ COMMANDS = {
 # Commands that change the model. In the GUI the first one of a solution stops the window from painting until the
 # solution's "doc.recompute" (or FREEZE_IDLE seconds without such a command, e.g. a cancelled solution): otherwise the
 # bridge's pump lets FreeCAD redraw the 3D view and the tree after every part and every bolt group.
-WRITE_COMMANDS = {"beam", "column", "member", "polybeam", "plate", "solid", "boolean", "props.set", "delete", "aet.bolts", "cutplane"}
+WRITE_COMMANDS = {"beam", "column", "member", "polybeam", "plate", "solid", "boolean", "props.set", "delete", "aet.bolts", "cutplane", "model.apply"}
 FREEZE_IDLE = 2.0
 _frozen = None                # time of the last write command while the window does not paint
 _last_end = 0.0               # end of the last command (any command: Parametrus is still solving while it sends some)

@@ -386,6 +386,38 @@ namespace Parametrus.Editor.Avalonia
             public Parametrus.Core.Mcp.LiveApplyResult Apply(string text, string reason, string expectHash) => OnUi(() => _w.ApplyFromAgent(text, reason, expectHash));
             public JsonObject Layout(JsonObject request) => OnUi(() => _w._canvas.AgentLayout((string)request["text"]));
             public JsonObject Image(JsonObject request) => OnUi(() => _w._canvas.AgentImage(request));
+            // runs on the UI thread; the pipe thread waits, also while the user reads the confirmation
+            public JsonObject Model(JsonObject request) => Dispatcher.UIThread.InvokeAsync(() => _w.ModelActions.Handle(request)).GetAwaiter().GetResult();
+        }
+
+        private Parametrus.Core.Modeling.ModelActions _modelActions;
+
+        /// <summary>Direct model tools of an agent (UI thread): rules in Core, the user's setting, the question and the log here.</summary>
+        public Parametrus.Core.Modeling.ModelActions ModelActions => _modelActions ?? (_modelActions = new Parametrus.Core.Modeling.ModelActions
+        {
+            Hosts = () => Hosts.Active.Where(h => { try { return h is Parametrus.Core.Modeling.IModelHost && h.CheckConnection(out _); } catch { return false; } })
+                .Select(h => ((Parametrus.Core.Modeling.IModelHost)h).Model).ToList(),
+            Mode = () => McpInstallView.ModelChanges,
+            ManagedByGraph = host => Parametrus.Core.Modeling.ModelOwnership.Of(_canvas.Graph, host),
+            Busy = () => _canvas.IsSolving,
+            Confirm = c => Dialogs.ConfirmModelChange(this, c),
+            Log = LogModelChange,
+        });
+
+        /// <summary>Status line and %AppData%/Parametrus/agent-log/model-yyyyMMdd.jsonl: one line per change with the state before.</summary>
+        private void LogModelChange(JsonObject entry)
+        {
+            var reason = (string)entry["reason"];
+            StatusText.Text = $"AI agent changed the {(string)entry["host"]} model" + (string.IsNullOrWhiteSpace(reason) ? "" : " (" + reason + ")")
+                + (entry["error"] != null ? " – with an error: " + (string)entry["error"] : "") + $". Undo it in {(string)entry["host"]}.";
+            try
+            {
+                var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Parametrus.Core.Compat.LegacyNames.AppFolder, "agent-log");
+                System.IO.Directory.CreateDirectory(dir);
+                entry["time"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss");
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, $"model-{DateTime.Now:yyyyMMdd}.jsonl"), entry.ToJsonString() + "\n");
+            }
+            catch (Exception ex) when (ex is System.IO.IOException || ex is UnauthorizedAccessException) { StatusText.Text += " The log could not be written: " + ex.Message; }
         }
 
         /// <summary>An agent replaced the open graph (UI thread). Undo (Ctrl+Z) takes it back.</summary>

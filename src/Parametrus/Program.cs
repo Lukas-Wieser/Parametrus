@@ -62,8 +62,9 @@ namespace ParametrusApp
 
 #if NETFRAMEWORK
     /// <summary>Host adapter for Tekla Structures. Tekla types are only touched after the resolver is installed.</summary>
-    public sealed class TeklaHost : HostAdapterBase
+    public sealed class TeklaHost : HostAdapterBase, Parametrus.Core.Modeling.IModelHost
     {
+        public Parametrus.Core.Modeling.IModelAccess Model { get; } = new Parametrus.Tekla.TeklaModelAccess();
         public override string Name => "Tekla";
         public override string NodeIdPrefix => "tekla.";
         protected override IEnumerable<string> RunExcluded => new[] { "tekla.model.delete" };

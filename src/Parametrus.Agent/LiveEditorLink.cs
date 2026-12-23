@@ -34,6 +34,8 @@ namespace Parametrus.Agent
         JsonObject Layout(string text);
         /// <summary>Picture of the open graph or of request["text"]. Throws <see cref="ToolException"/> when no editor can draw it.</summary>
         JsonObject Image(JsonObject request);
+        /// <summary>Direct model request (read, select, change). Throws <see cref="ToolException"/> when the editor refuses.</summary>
+        JsonObject Model(JsonObject request);
     }
 
     /// <summary>Finds the newest running editor (named pipe, see <see cref="LiveEditorServer"/>) on every call, so the editor may start or stop at any time.</summary>
@@ -42,11 +44,14 @@ namespace Parametrus.Agent
         private readonly string _dir;
         public LiveEditorLink(string dir = null) { _dir = dir; }
 
-        private JsonObject Call(JsonObject req, bool required)
+        /// <summary>A change may wait for the user's answer in the editor (the dialog gives up after 120 s).</summary>
+        private const int ModelTimeoutMs = 180000;
+
+        private JsonObject Call(JsonObject req, bool required, int timeoutMs = 20000)
         {
             foreach (var e in LiveEditor.Discover(_dir))
             {
-                try { return LiveEditor.Call(e, req); }
+                try { return LiveEditor.Call(e, req, timeoutMs); }
                 catch (Exception ex) when (ex is System.IO.IOException || ex is TimeoutException || ex is UnauthorizedAccessException || ex is System.Text.Json.JsonException) { }
             }
             if (required) throw new ToolException("No Parametrus editor answers. Start the editor, or give a .prmtrs file.");
@@ -71,6 +76,29 @@ namespace Parametrus.Agent
         {
             var r = Call(new JsonObject { ["op"] = "layout", ["text"] = text }, false);
             return r != null && r["ok"]?.GetValue<bool>() == true ? r : null;   // null: no editor, or an older one
+        }
+
+        public JsonObject Model(JsonObject request)
+        {
+            var req = new JsonObject { ["op"] = "model", ["request"] = request.DeepClone() };
+            JsonObject r = null;
+            foreach (var e in LiveEditor.Discover(_dir))
+            {
+                // a change is never sent twice: after a timeout or a broken pipe the editor may still write it
+                try { r = LiveEditor.Call(e, req, ModelTimeoutMs); break; }
+                catch (UnauthorizedAccessException) { }
+                catch (TimeoutException ex) { throw new ToolException("No answer from the editor (" + ex.Message + "). Check the model before repeating a change."); }
+                catch (Exception ex) when (ex is System.IO.IOException || ex is System.Text.Json.JsonException)
+                {
+                    throw new ToolException("The connection to the editor broke (" + ex.Message + "). Check the model before repeating a change.");
+                }
+            }
+            if (r == null) throw new ToolException("No Parametrus editor answers. Direct model tools need the running editor.");
+            if (r["ok"]?.GetValue<bool>() != true)
+                throw new ToolException((string)r["error"] == "Unknown operation." ? "The running Parametrus editor is too old for direct model actions; update it." : (string)r["error"] ?? "The editor refused.");
+            var result = (JsonObject)r["result"];
+            r.Remove("result");
+            return result;
         }
 
         public JsonObject Image(JsonObject request)

@@ -33,6 +33,7 @@ namespace Parametrus.Core.Tests
             }
             public JsonObject Layout(JsonObject request) => new JsonObject { ["sizes"] = new JsonObject() };
             public JsonObject Image(JsonObject request) => new JsonObject { ["png"] = "AAAA", ["asked"] = (string)request["text"] };
+            public JsonObject Model(JsonObject request) => (string)request["action"] == "get" ? new JsonObject { ["total"] = 1 } : throw new InvalidOperationException("refused by the user");
         }
 
         [Fact]
@@ -62,7 +63,12 @@ namespace Parametrus.Core.Tests
                 Assert.Equal("{\"b\":2}", host.Text);
                 var stale = LiveEditor.Call(e, new JsonObject { ["op"] = "set", ["text"] = "{}", ["expect_hash"] = (string)get["hash"] });
                 Assert.False((bool)stale["ok"]);
+                var model = LiveEditor.Call(e, new JsonObject { ["op"] = "model", ["request"] = new JsonObject { ["action"] = "get" } });
+                Assert.Equal(1, (int)model["result"]["total"]);
+                var refused = LiveEditor.Call(e, new JsonObject { ["op"] = "model", ["request"] = new JsonObject { ["action"] = "patch" } });
+                Assert.Equal("refused by the user", (string)refused["error"]);
                 host.Enabled = false;
+                Assert.False((bool)LiveEditor.Call(e, new JsonObject { ["op"] = "model" })["ok"]);
                 Assert.False((bool)LiveEditor.Call(e, new JsonObject { ["op"] = "get" })["ok"]);
             }
             Assert.Empty(LiveEditor.Discover(_dir));   // the presence file is removed

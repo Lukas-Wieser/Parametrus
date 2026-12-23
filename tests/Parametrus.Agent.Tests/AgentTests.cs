@@ -368,6 +368,34 @@ namespace Parametrus.Agent.Tests
             };
             public string Drawn;
             public JsonObject Image(JsonObject request) { Drawn = (string)request["text"]; return new JsonObject { ["png"] = "AAAA", ["width"] = 10 }; }
+            public JsonObject Asked;
+            public JsonObject Model(JsonObject request) { Asked = request; return new JsonObject { ["total"] = 0 }; }
+        }
+
+        [Fact]
+        public void Model_tools_go_to_the_editor_and_read_only_blocks_changes()
+        {
+            using (var d = new TempDir())
+            {
+                var live = new FakeEditor { Text = Empty };
+                var opt = new AgentOptions { Live = live };
+                opt.Roots.Add(d.Path);
+                var t = new AgentTools(opt);
+                t.Call("model_get", new JsonObject { ["scope"] = "all", ["host"] = "Tekla" });
+                Assert.Equal("get", (string)live.Asked["action"]);
+                Assert.Equal("Tekla", (string)live.Asked["host"]);
+                t.Call("model_patch", new JsonObject { ["ops"] = new JsonArray(), ["action"] = "get" });
+                Assert.Equal("patch", (string)live.Asked["action"]);          // an argument cannot change the action
+
+                live.Asked = null;
+                opt.ReadOnly = true;
+                Assert.Throws<ToolException>(() => t.Call("model_patch", new JsonObject { ["ops"] = new JsonArray() }));
+                Assert.Null(live.Asked);
+                live.Enabled = false;
+                Assert.Throws<ToolException>(() => t.Call("model_get", new JsonObject()));
+                opt.Live = null;
+                Assert.Throws<ToolException>(() => t.Call("model_get", new JsonObject()));
+            }
         }
 
         private const string Empty = "{\"format\":\"parametrus-graph\",\"version\":1,\"nodes\":[],\"wires\":[]}";

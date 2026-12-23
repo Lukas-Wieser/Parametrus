@@ -994,7 +994,7 @@ finally:
             var dir = Path.Combine(Path.GetTempPath(), "parametrus-mod-" + Guid.NewGuid().ToString("N"));
             BridgeInstaller.InstallTo(dir);
             var files = Directory.GetFiles(Path.Combine(dir, "ParametrusBridge")).Select(Path.GetFileName).OrderBy(x => x).ToArray();
-            Assert.Equal(new[] { "Init.py", "InitGui.py", "parametrus_aet.py", "parametrus_bridge.py", "parametrus_bridge_gui.py", "parametrus_ifc.py", "parametrus_profiles.py" }.OrderBy(x => x).ToArray(), files);
+            Assert.Equal(new[] { "Init.py", "InitGui.py", "parametrus_aet.py", "parametrus_bridge.py", "parametrus_bridge_gui.py", "parametrus_ifc.py", "parametrus_model.py", "parametrus_profiles.py" }.OrderBy(x => x).ToArray(), files);
             Directory.Delete(dir, true);
         }
 

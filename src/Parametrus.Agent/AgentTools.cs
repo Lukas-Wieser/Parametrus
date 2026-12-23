@@ -82,6 +82,9 @@ namespace Parametrus.Agent
                 case "history_list": return HistoryList(args);
                 case "history_diff": return HistoryDiff(args);
                 case "history_restore": return HistoryRestore(args);
+                case "model_get": return Model("get", args);
+                case "model_select": return Model("select", args);
+                case "model_patch": NoWrite(); return Model("patch", args);
                 default: throw new ToolException($"Unknown tool '{tool}'.");
             }
         }
@@ -591,6 +594,16 @@ namespace Parametrus.Agent
         }
 
         private string ReadText(string file) => IsLive(file) ? _opt.Live.Get() : File.ReadAllText(file);
+
+        /// <summary>The direct model tools only pass the request on: the editor owns the host connection and all rules.</summary>
+        private JsonNode Model(string action, JsonObject a)
+        {
+            if (_opt.Live == null) throw new ToolException("Direct model tools need the running Parametrus editor; this server was started with --no-live.");
+            if (LiveInfo() == null) throw new ToolException("No Parametrus editor with live access is running (editor_info says why). Start the editor and connect it to Tekla Structures, FreeCAD or Blender.");
+            var request = (JsonObject)a.DeepClone();
+            request["action"] = action;
+            return _opt.Live.Model(request);
+        }
 
         private JsonNode EditorInfo()
         {

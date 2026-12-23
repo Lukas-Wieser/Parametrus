@@ -71,14 +71,16 @@ its system prompt from the same text plus the open file and node types.
 | `graph_new` | Create an empty graph file. |
 | `graph_patch` | Change a graph with small operations; see below. |
 | `history_list`, `history_diff`, `history_restore` | Versions of the file, differences, take a change back. |
+| `model_get`, `model_select`, `model_patch` | Quick single actions on the model in Tekla, FreeCAD or Blender without a graph; off by default, see *Direct model changes*. |
 
 Solving for the agent (`node_output`, `graph_validate solve`) is a normal solve on a **separate copy** of the file with every
 node that talks to a host program switched off, also inside custom nodes (Tekla/FreeCAD/Blender nodes, bake and Get Property nodes, unknown nodes).
 All pure computation runs, so the agent can look at intermediate values; nothing is created in a model and no bridge is
 contacted. Editing a graph (`graph_patch`) never solves at all.
 
-Bake / writing into Tekla, FreeCAD or Blender is deliberately **not** an agent tool: host nodes are switched off when the
-server solves, and creating model objects stays a button press by the user in the editor.
+Baking a graph into Tekla, FreeCAD or Blender is deliberately **not** an agent tool: host nodes are switched off when the
+server solves, and creating the objects of a graph stays a button press by the user in the editor. Single changes of the model
+without a graph are possible when the user allows them (*Direct model changes*).
 
 Patches that add or change script code (C#/Python nodes) come back with `script_warning` / `script_review_required`: the agent has to
 show the code to the user; scripts run with the user's rights inside Parametrus.
@@ -144,3 +146,58 @@ computer). The pipe name and a secret token are in `%AppData%\Parametrus\editor\
 - The open project is reachable even when it lies outside the shared folders; other files only inside them.
 
 Not in this step: version dialog in the editor, selection / errors / preview state of the open editor, the editor's own chat panel.
+
+## Direct model changes
+
+For quick single actions ("set the selected beams to HEA240", "delete these two plates") the agent does not need a graph. The
+tools go through the running editor, which is connected to the host program: MCP client → `parametrus-mcp` → named pipe → editor →
+Tekla Open API, or the FreeCAD / Blender bridge. DetailCraft is not covered: CadCraft Studio has its own MCP server.
+
+**Setting** (Help > *Connect AI agent (MCP)…* > *Direct model changes*, needs live access):
+
+| Choice | Meaning |
+|---|---|
+| Off (default) | The agent can neither read nor change the model. |
+| On, you confirm every change | A dialog in the editor lists every change; *Apply* writes it. No answer within 120 seconds, Esc or closing the dialog = discarded. |
+| On, small changes at once | Deleting anything and changes of more than 20 parts are still confirmed. |
+
+`--read-only` hides `model_patch`; reading and selecting follow the setting above.
+
+**Tools**
+
+- `model_get` `{scope: selection | all, ids?, type?, name?, profile?, offset?, limit?, host?}`: parts with id, type, name, profile, material,
+  position (mm, global), box, attributes. `from_graph` = made by a graph, `section_fixed` = why profile and material cannot be changed,
+  `component` = the Tekla component that made the part (it makes it again when it is updated).
+- `model_select` `{ids, host?}`: selects parts in the host program.
+- `model_patch` `{ops, apply?, proposal?, reason?, host?}`: first the preview (list of changes and a proposal token), then the same `ops` with
+  `apply: true` and the token. Written only if the same model is still open and the parts are unchanged since the preview, checked again
+  after the confirmation.
+
+| `op` | Fields |
+|---|---|
+| `set` | `ids`, one or more of `profile`, `material`, `name`, `class` (Tekla) |
+| `set_property` | `ids`, `name`, `value` (Tekla UDA, attribute in FreeCAD, custom property in Blender) |
+| `create_beam`, `create_column` | `start`, `end`, `profile`, `material?`, `name?`, `class?` |
+| `create_plate` | `outline`, `thickness`, `material?`, `name?`, `class?` |
+| `delete` | `ids` |
+
+At most 100 parts per call; refused while the editor solves. `host` is needed only when several programs are connected.
+
+**Parts made by a graph are locked**, because the next solution would overwrite the change: parts of nodes in the open graph, and parts
+that carry a mark in the model, so they are recognised when their graph is not open. The mark is the owner tag of the bridge in FreeCAD and Blender, and the
+user attribute `PRMTRS_GRAPH` in Tekla (value = the part's own GUID, so copies made in Tekla are free). In Tekla the parts of a
+component made by a graph are locked as well. Tekla parts baked by an older version get the mark with the next solution. *Release objects* at the node
+removes the mark. A copy made in FreeCAD or Blender keeps the tag and stays locked.
+
+**Profile and material in FreeCAD and Blender** can be changed on beams, columns and plates made by Parametrus (bridge 0.8.18 or newer): they
+keep the arguments they were made with and are built again from them. Parts that were moved or edited by hand, and parts of other
+origin, are refused; name, attributes and deleting work for every part. In Blender the id of a part is its object name: a new name is a new id
+(`renamed` in the answer).
+
+**Undo:** every call is one undo step in the host program, not in the editor. If an operation fails, FreeCAD and Blender take the
+whole call back; Tekla keeps what was done until then as one undo step, and the answer says so.
+
+**Log:** every change is written to `%AppData%\Parametrus\agent-log\model-<date>.jsonl` with the operations and the state of the parts before.
+
+Code: rules in `Parametrus.Core/Modeling/ModelActions.cs`, hosts in `Parametrus.Tekla/TeklaModelAccess.cs`, `Parametrus.Bridge/BridgeModelAccess.cs`,
+`freecad/ParametrusBridge/parametrus_model.py` and `blender/parametrus_bridge/model.py`.

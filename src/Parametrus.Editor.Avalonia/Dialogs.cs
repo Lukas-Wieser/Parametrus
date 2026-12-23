@@ -40,10 +40,31 @@ namespace Parametrus.Editor.Avalonia
         public static async Task<bool> Ask(Window owner, string title, string text, string yes = "Yes", string no = "No") =>
             await Dialog(owner, title, new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Width = 460 }, new[] { yes, no }, null) == 0;
 
-        /// <summary>Modal dialog; returns the index of the pressed button (-1 when closed).</summary>
-        public static async Task<int> Dialog(Window owner, string title, Control content, string[] buttons, Action opened = null, int autoCloseMs = 0)
+        /// <summary>An agent waits this long for the user's answer; then the change is discarded (shorter than the timeout of its call).</summary>
+        private const int ConfirmMs = 120000;
+
+        /// <summary>Asks before an agent changes the model in the host program: every change as one line. No answer = discard.</summary>
+        public static async Task<bool> ConfirmModelChange(Window owner, Core.Modeling.ModelConfirmation c)
         {
-            var win = new DialogWindow(title, content, buttons);
+            var panel = new StackPanel { Spacing = 8, Width = 620 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"An AI agent wants to change {c.Parts} part(s) in {c.Host}" + (c.Deletes > 0 ? $" and delete {c.Deletes} of them" : "") + ".",
+                FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+            });
+            panel.Children.Add(new TextBlock { Text = "Model: " + c.Model, TextWrapping = TextWrapping.Wrap });
+            if (!string.IsNullOrWhiteSpace(c.Reason)) panel.Children.Add(new TextBlock { Text = "Reason given by the agent: " + c.Reason, TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new ScrollViewer { MaxHeight = 340, Content = new SelectableTextBlock { Text = string.Join("\n", c.Lines), TextWrapping = TextWrapping.Wrap } });
+            panel.Children.Add(new TextBlock { Text = $"The change is one undo step in {c.Host}. Without an answer it is discarded after {ConfirmMs / 1000} seconds.", Opacity = 0.75, TextWrapping = TextWrapping.Wrap });
+            if (owner.WindowState == WindowState.Minimized) owner.WindowState = WindowState.Normal;
+            owner.Activate();
+            return await Dialog(owner, "AI agent: change the model", panel, new[] { "Apply", "Discard" }, null, ConfirmMs, defaultButton: -1) == 0;
+        }
+
+        /// <summary>Modal dialog; returns the index of the pressed button (-1 when closed).</summary>
+        public static async Task<int> Dialog(Window owner, string title, Control content, string[] buttons, Action opened = null, int autoCloseMs = 0, int defaultButton = 0)
+        {
+            var win = new DialogWindow(title, content, buttons, defaultButton);
             if (opened != null) win.Opened += (s, e) => opened();
             var shown = win.ShowDialog(owner);
             if (autoCloseMs > 0) global::Avalonia.Threading.DispatcherTimer.RunOnce(win.Close, TimeSpan.FromMilliseconds(autoCloseMs));

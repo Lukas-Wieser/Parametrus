@@ -242,7 +242,18 @@ namespace Parametrus.Bridge
             Connection.Recompute();
         }
 
-        public void ReleaseObjects() => Tracker.Clear();
+        /// <summary>The objects stay, but no longer belong to this node: neither it nor the lock for agents counts them as made by the graph.</summary>
+        public void ReleaseObjects()
+        {
+            var names = Tracker.Ids.Where(i => !string.IsNullOrEmpty(i)).ToList();
+            Tracker.Clear();
+            try
+            {
+                if (names.Count > 0 && Connection.IsConnected)
+                    Connection.Call("model.release", new JsonObject { ["names"] = new JsonArray(names.Select(k => (JsonNode)k).ToArray()), ["owner"] = Owner });
+            }
+            catch (BridgeException) { /* document closed or older bridge: the objects keep their tag */ }
+        }
         public override void OnDuplicated() => Tracker.Clear();
 
         public IEnumerable<NodeCommand> GetCommands()
@@ -258,8 +269,7 @@ namespace Parametrus.Bridge
 
         public override void OnRemoved(NodeGraph graph)
         {
-            if (!DeleteOnRemove) return;
-            try { DeleteCreatedObjects(); } catch { /* host not available */ }
+            try { if (DeleteOnRemove) DeleteCreatedObjects(); else ReleaseObjects(); } catch { /* host not available */ }
         }
 
         public override void WriteState(IDictionary<string, string> state)
