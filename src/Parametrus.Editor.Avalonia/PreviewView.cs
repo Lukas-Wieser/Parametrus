@@ -241,7 +241,8 @@ namespace Parametrus.Editor.Avalonia
                         if (_bmp == null || _bw != w || _bh != h)
                         {
                             _bmp?.Dispose();
-                            _bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96 * s, 96 * s), PixelFormat.Bgra8888, AlphaFormat.Opaque);
+                            // 96 dpi, so that the bitmap size is in pixels: with 96 * s only a part of the picture was drawn (enlarged) at 150 % or 200 %
+                            _bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
                             _bw = w; _bh = h;
                         }
                         using (var fb = _bmp.Lock())
