@@ -20,7 +20,9 @@ Mouse and keyboard, data trees, live objects and custom nodes. All nodes: [NODES
 | Edit | Ctrl+C/V/D, Del, Ctrl+Z/Y, Ctrl+A, F5 = recompute everything |
 | Port options | right-click: modifiers, stored values, *Store current data as value*, *Wires* (normal/faint/hidden), disconnect; tooltip shows data |
 | Node options | right-click: rename (F2), matching, enable/disable (Ctrl+E), preview (Ctrl+H), inputs +/−, size *Full/Compact/Symbol only* (also double-click on the node symbol), host options |
-| Slider value | double-click the slider; values outside min/max extend the range, decimals are taken over |
+| Slider value | drag the slider; the button right of it switches between applying the value while dragging (lightning) and on mouse release (arrow), saved per slider |
+| Slider number | double-click the number to type a value (outside min/max extends the range, more decimals are taken over); double-click next to it for value, min, max, decimals |
+| Quick entry | in *Add node*: `15` = slider with value 15 (0 … 100), `0<15<50` or `0..50` set the range, `2.50` = 2 decimals; `-5`, `*2`, `>10` = operator with B set |
 | Remote connections | right-click a node or output → **Make remote connection**: replaces the wires by a *Remote Sender* and one *Remote Receiver* per target (manually: *Params › Remote*); same name = connected; selecting one shows dashed lines to all partners |
 | Groups | select nodes → Ctrl+G; drag the title = move, double-click = rename, right-click = colour, add nodes, ungroup |
 | Direct values | *Params › Primitive/Geometry* (Number, Integer, Text, Point, Vector, Domain): text field in the node, one value per line, Ctrl+Enter; Boolean as a check box |
