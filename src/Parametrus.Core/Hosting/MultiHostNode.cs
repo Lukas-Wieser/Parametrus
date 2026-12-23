@@ -22,7 +22,7 @@ namespace Parametrus.Core.Hosting
     /// time. Every host keeps its own object tracking. The target hosts are chosen per node (default: every connected host).
     /// The object output carries a <see cref="HostObjects"/> with one object per host.
     /// </summary>
-    public sealed class MultiHostNode : Node, INodeCommands, IPreviewSource
+    public sealed class MultiHostNode : Node, INodeCommands, IPreviewSource, Modeling.IOwnsModelObjects
     {
         [ThreadStatic] private static HostNodes.MultiGroup _pending;
 
@@ -328,6 +328,9 @@ namespace Parametrus.Core.Hosting
                         yield return new NodeCommand(h.Name + ": " + command.Name, () => { command.Execute(); Expire(); }, command.Description);
                     }
         }
+
+        public IEnumerable<KeyValuePair<string, string>> ModelObjects =>
+            _inner.Values.OfType<Modeling.IOwnsModelObjects>().SelectMany(n => n.ModelObjects);
 
         private static bool HostConnected(IHostAdapter h) { try { return h.CheckConnection(out _); } catch { return false; } }
 

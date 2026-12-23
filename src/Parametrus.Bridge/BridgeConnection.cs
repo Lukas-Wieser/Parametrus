@@ -80,7 +80,7 @@ namespace Parametrus.Bridge
         }
 
         /// <summary>Bridge addon version this Parametrus needs (python: VERSION in parametrus_bridge.py / bridge.py). Raise it with every protocol change.</summary>
-        public const string RequiredBridgeVersion = "0.8.17";
+        public const string RequiredBridgeVersion = "0.8.18";
 
         /// <summary>Error text when the connected addon is older than <see cref="RequiredBridgeVersion"/>, else null.</summary>
         public string VersionProblem

@@ -18,8 +18,9 @@ using Parametrus.Core.Hosting;
 namespace Parametrus.FreeCAD
 {
     /// <summary>Host adapter of Parametrus.</summary>
-    public sealed class FreeCadHost : HostAdapterBase
+    public sealed class FreeCadHost : HostAdapterBase, Parametrus.Core.Modeling.IModelHost
     {
+        public Parametrus.Core.Modeling.IModelAccess Model { get; } = new BridgeModelAccess(FreeCadContext.Connection);
         public override string Name => "FreeCAD";
         public override string NodeIdPrefix => "freecad.";
         protected override IEnumerable<string> RunExcluded => new[] { "freecad.model.delete", "freecad.doc.save" };

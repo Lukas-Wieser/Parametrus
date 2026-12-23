@@ -65,10 +65,36 @@ namespace Parametrus.Tekla
     }
 
     /// <summary>
+    /// User attribute that marks an object as made by a graph, also when that graph is not open: the direct model tools of an
+    /// agent leave such objects alone. The value is the object's own GUID, so a copy made in Tekla (which takes the attribute
+    /// along) does not count as made by the graph.
+    /// </summary>
+    internal static class GraphMarker
+    {
+        public const string Name = "PRMTRS_GRAPH";
+
+        public static void Set(TSM.ModelObject o)
+        {
+            if (!IsSet(o)) o.SetUserProperty(Name, o.Identifier.GUID.ToString());
+        }
+
+        public static void Clear(TSM.ModelObject o)
+        {
+            if (o != null && IsSet(o)) o.SetUserProperty(Name, "");
+        }
+
+        public static bool IsSet(TSM.ModelObject o)
+        {
+            var v = "";
+            return o.GetUserProperty(Name, ref v) && Guid.TryParse(v, out var g) && g == o.Identifier.GUID;
+        }
+    }
+
+    /// <summary>
     /// Base class for nodes that create Tekla model objects ("live" objects that follow the graph).
     /// A trailing "Run" input disables changes; while false, previously created objects stay untouched.
     /// </summary>
-    public abstract class TeklaBakeNode<T> : Node, INodeCommands, Parametrus.Core.Nodes.IPreviewSource, Parametrus.Core.Hosting.IHostBakeNode where T : TSM.ModelObject
+    public abstract class TeklaBakeNode<T> : Node, INodeCommands, Parametrus.Core.Nodes.IPreviewSource, Parametrus.Core.Hosting.IHostBakeNode, Parametrus.Core.Modeling.IOwnsModelObjects where T : TSM.ModelObject
     {
         protected readonly ObjectTracker Tracker = new ObjectTracker();
         private int _runIndex;
@@ -178,6 +204,7 @@ namespace Parametrus.Tekla
             }
             _changed = true;
             Tracker.Record(obj.Identifier.GUID);
+            GraphMarker.Set(obj);
             AfterWrite(da, obj);
             da.Set(0, obj);
         }
@@ -214,7 +241,17 @@ namespace Parametrus.Tekla
         }
 
         /// <summary>Forgets the created objects; they stay in the model and are no longer updated.</summary>
-        public void ReleaseObjects() => Tracker.Clear();
+        public void ReleaseObjects()
+        {
+            var ids = Tracker.Ids.Where(g => g != Guid.Empty).ToList();
+            Tracker.Clear();
+            if (ids.Count == 0 || !TeklaContext.IsConnected) return;
+            foreach (var g in ids) GraphMarker.Clear(TeklaContext.Select(g));
+            TeklaContext.Model.CommitChanges();
+        }
+
+        public IEnumerable<KeyValuePair<string, string>> ModelObjects =>
+            Tracker.Ids.Where(g => g != Guid.Empty).Select(g => new KeyValuePair<string, string>("Tekla", g.ToString()));
 
         public override void OnDuplicated() => Tracker.Clear();
 
@@ -227,10 +264,7 @@ namespace Parametrus.Tekla
 
         public override void OnRemoved(NodeGraph graph)
         {
-            if (DeleteOnRemove)
-            {
-                try { DeleteCreatedObjects(); } catch { /* Tekla not available */ }
-            }
+            try { if (DeleteOnRemove) DeleteCreatedObjects(); else ReleaseObjects(); } catch { /* Tekla not available */ }
         }
 
         public override void WriteState(IDictionary<string, string> state)

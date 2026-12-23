@@ -22,6 +22,7 @@ import math
 import os
 import queue
 import socket
+import sys
 import threading
 import traceback
 
@@ -31,8 +32,9 @@ from mathutils import Matrix, Vector
 
 from . import profiles
 from . import ifc as parametrus_ifc
+from . import model
 
-VERSION = "0.8.17"
+VERSION = "0.8.18"
 DEFAULT_PORT = 47801
 COLLECTION = "Parametrus"
 _server = None
@@ -413,6 +415,7 @@ def member(a, kind):
     o["parametrus_profile"] = prof
     _ifc_props(o, a.get("ifcType") or kind, prof,
                parametrus_ifc.member_quantities(parametrus_ifc.section_values(outer, inner, _table_area(prof)), length, a.get("material")), a)
+    model.keep_args(o, a, kind)
     return r
 
 
@@ -443,6 +446,7 @@ def plate(a):
     o = find(r["name"])
     o["parametrus_profile"] = prof
     _ifc_props(o, a.get("ifcType") or "Plate", prof, parametrus_ifc.plate_quantities(base, t, a.get("material")), a)
+    model.keep_args(o, a, "Plate")
     return r
 
 
@@ -666,6 +670,7 @@ def set_prop(a):
 
 
 OWNER = "parametrus_owner"
+FREE = "free:"          # tag of a part no graph manages: "free:<node>" = released by that node, "free:" = made by an agent
 
 
 def _owns(o, owner):
@@ -674,7 +679,7 @@ def _owns(o, owner):
     if not owner:
         return True
     if OWNER in o.keys():
-        return o[OWNER] == owner
+        return o[OWNER] in (owner, FREE + owner)
     return COLLECTION in [c.name for c in o.users_collection]     # older bridge without owner tag: any Parametrus object
 
 
@@ -1052,6 +1057,8 @@ def clear_lines(a):
     return n
 
 
+BRIDGE = sys.modules[__name__]
+
 COMMANDS = {
     "ping": lambda a: {"bridge": VERSION, "blender": bpy.app.version_string, "gui": not bpy.app.background, "doc": doc_info(a), "scale": S},
     "doc.info": doc_info,
@@ -1073,6 +1080,12 @@ COMMANDS = {
     "exists": lambda a: [find(n) is not None for n in a.get("names", [])],
     "python": run_python,
     "selection": selection,
+    "model.info": lambda a: model.info(BRIDGE, a),
+    "model.list": lambda a: model.list_parts(BRIDGE, a),
+    "model.get": lambda a: model.get_parts(BRIDGE, a),
+    "model.select": lambda a: model.select(BRIDGE, a),
+    "model.apply": lambda a: model.apply(BRIDGE, a),
+    "model.release": lambda a: model.release(BRIDGE, a),
     "lines.show": show_lines,
     "lines.clear": clear_lines,
     "members.show": show_members,

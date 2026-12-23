@@ -17,14 +17,17 @@ namespace Parametrus.Editor.Avalonia
         public int Result { get; private set; } = -1;
         private readonly Control _content;
         private readonly string[] _buttons;
+        private readonly int _default;
 
         /// <summary>Designer preview: sample text with OK / Cancel.</summary>
         public DialogWindow() : this("Parametrus", new TextBlock { Text = "Save the changes to the current graph?", TextWrapping = TextWrapping.Wrap, Width = 460 }, new[] { "Save", "Discard", "Cancel" }) { }
 
-        public DialogWindow(string title, Control content, string[] buttons)
+        /// <param name="defaultButton">Button pressed by Enter; -1 = none (a dialog that opens by itself while the user types).</param>
+        public DialogWindow(string title, Control content, string[] buttons, int defaultButton = 0)
         {
             _content = content;
             _buttons = buttons;
+            _default = defaultButton;
             InitializeComponent();
             Title = title;
             Setup();
@@ -38,7 +41,7 @@ namespace Parametrus.Editor.Avalonia
             for (int i = 0; i < _buttons.Length; i++)
             {
                 var idx = i;
-                var b = new Button { Content = _buttons[i], IsDefault = i == 0 && !(_content is TextBox tb && tb.AcceptsReturn), IsCancel = i == _buttons.Length - 1 && _buttons.Length > 1 };
+                var b = new Button { Content = _buttons[i], IsDefault = i == _default && !(_content is TextBox tb && tb.AcceptsReturn), IsCancel = i == _buttons.Length - 1 && _buttons.Length > 1 };
                 b.Click += (s, e) => { Result = idx; Close(); };
                 ButtonBar.Children.Add(b);
             }
