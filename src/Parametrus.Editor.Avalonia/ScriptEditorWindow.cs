@@ -40,6 +40,7 @@ namespace Parametrus.Editor.Avalonia
             Title = $"{node.Language} Script – {node.DisplayName}";
             Width = 1100; Height = 720;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            ScreenFit.Attach(this);
             Background = EditorTheme.Panel;
             Icon = AvaloniaEditor.Icon();
 

@@ -112,11 +112,28 @@
         <!-- host program entries are added here by code -->
       </MenuItem>
 
+      <MenuItem Header="_AI agent" SubmenuOpened="OnAgentMenuOpened">
+        <MenuItem Header="_Connect AI agent (MCP)…" Click="OnConnectAgent" />
+        <Separator />
+        <MenuItem x:Name="AgentLiveItem" Header="Agent may work on the _open project" ToggleType="CheckBox" Click="OnAgentLive"
+                  ToolTip.Tip="It sees unsaved changes; its changes can be undone with Ctrl+Z." />
+        <MenuItem x:Name="AgentSolveItem" Header="_Solve after a change by the agent" ToggleType="CheckBox" Click="OnAgentSolve"
+                  ToolTip.Tip="Never when the graph writes to Tekla, FreeCAD or Blender: press F5 yourself." />
+        <Separator />
+        <!-- the one place for what the agent may do in the model: off / ask / small changes (all projects), YOLO (this project) -->
+        <MenuItem Header="In the model (Tekla, FreeCAD, Blender):" IsEnabled="False" />
+        <MenuItem x:Name="ModelOffItem" Header="O_ff: the agent cannot see or change it" Tag="off" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel" />
+        <MenuItem x:Name="ModelAskItem" Header="_Ask me, once per request (recommended)" Tag="confirm" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel" />
+        <MenuItem x:Name="ModelDirectItem" Header="S_mall changes at once" Tag="direct" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel"
+                  ToolTip.Tip="Deleting anything and changes of more than 20 parts are still confirmed." />
+        <MenuItem x:Name="ModelYoloItem" Header="_YOLO: never ask, this project only…" Tag="yolo" ToggleType="Radio" GroupName="agentmodel" Click="OnModelLevel"
+                  ToolTip.Tip="For this project and the model open with it: everything without questions, deleting included, also changes to the open graph." />
+        <Separator />
+        <MenuItem Header="_Documentation" Click="OnAgentDocs" />
+      </MenuItem>
+
       <MenuItem Header="_Help">
         <MenuItem Header="_Shortcuts" Click="OnShortcuts" />
-        <MenuItem Header="Connect _AI agent (MCP)…" Click="OnConnectAgent" />
-        <MenuItem x:Name="YoloItem" Header="AI agent: _YOLO mode for this project…" ToggleType="CheckBox" Click="OnYolo"
-                  ToolTip.Tip="Allow once, then the agent changes this project and the model open with it without questions, deleting included." />
         <Separator />
         <MenuItem Header="_Updates">
           <MenuItem Header="Check _now…" Click="OnCheckUpdates" />
@@ -134,7 +151,7 @@
       <!-- connection status of the host program: a click checks the connection and reports the result -->
       <TextBlock x:Name="UpdateText" DockPanel.Dock="Right" Margin="8,3" VerticalAlignment="Center" Cursor="Hand" IsVisible="False"
                  Background="Transparent" FontWeight="SemiBold" PointerReleased="OnUpdateTextClick" ToolTip.Tip="Show the new version" />
-      <!-- AI agent (MCP): green while a parametrus-mcp process is running; a click opens Help > Connect AI agent -->
+      <!-- AI agent (MCP): green while a parametrus-mcp process is running; a click opens AI agent > Connect AI agent -->
       <TextBlock x:Name="McpText" DockPanel.Dock="Right" Margin="8,3" VerticalAlignment="Center" Cursor="Hand"
                  Background="Transparent" PointerReleased="OnMcpTextClick" />
       <!-- what the agent may do without asking: YOLO mode or an approved request; a click ends it -->

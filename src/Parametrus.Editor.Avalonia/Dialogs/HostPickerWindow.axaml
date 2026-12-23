@@ -33,6 +33,7 @@
     </Style>
   </Window.Styles>
 
+  <ScrollViewer AllowAutoHide="False">
   <StackPanel Margin="18" Spacing="8">
     <TextBlock Text="Which programs should Parametrus work with?" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Parametrus.Text}" />
     <TextBlock Classes="hint" Text="Tick one or several: with several, Beam, Column, Plate ... create their objects in all connected programs at the same time (choose the targets per node). Solution &gt; Host programs changes the choice while running (restarts)." />
@@ -54,4 +55,5 @@
     <Button x:Name="StartButton" Content="Start" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OnStartClick" />
     <TextBlock Classes="hint" Text="Enter = start with the ticked programs (last choice preselected), or start with --host freecad,blender,tekla." />
   </StackPanel>
+  </ScrollViewer>
 </Window>
