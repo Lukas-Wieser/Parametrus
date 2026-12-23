@@ -38,6 +38,33 @@ namespace Parametrus.Core.Modeling
         public int Deletes { get; set; }
         /// <summary>One line per change.</summary>
         public IReadOnlyList<string> Lines { get; set; }
+        /// <summary>What an approval for the whole request would also cover ("change", "create", "create and change"); null = only deletions, nothing to offer.</summary>
+        public string FollowUps { get; set; }
+    }
+
+    /// <summary>The user's answer to a <see cref="ModelConfirmation"/>.</summary>
+    public enum ModelAnswer
+    {
+        Discard,
+        /// <summary>Write this change; the next one is asked again.</summary>
+        Once,
+        /// <summary>Write this change and the follow-up calls of the same request (see <see cref="ModelApproval"/>).</summary>
+        Request,
+    }
+
+    /// <summary>
+    /// The user's approval for one request to the agent that takes several calls. The editor does not see the conversation, so the approval is
+    /// a token the agent gets with the answer and passes on. Its limits do not depend on the agent: one host and model, only the kinds
+    /// of change the user has seen, never deleting, <see cref="ModelActions.ApprovalMinutes"/> minutes and <see cref="ModelActions.ApprovalParts"/> parts.
+    /// </summary>
+    public sealed class ModelApproval
+    {
+        internal string Token, Model;
+        internal bool Change, Create;
+        internal readonly HashSet<string> Created = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public string Host { get; internal set; }
+        public DateTime UntilUtc { get; internal set; }
+        public int PartsLeft { get; internal set; }
     }
 
     /// <summary>Why a model request is refused; the text goes back to the agent.</summary>
@@ -49,14 +76,16 @@ namespace Parametrus.Core.Modeling
     /// <summary>
     /// The rules of the direct model tools, the same for every host: the user's setting, preview before apply, parts that
     /// belong to a graph stay untouched, confirmation in the editor, one undo step per call. Runs on the editor's UI thread.
-    /// Requests and answers are JSON: {"action": "get" | "select" | "patch", "host"?: ..., ...}.
+    /// Requests and answers are JSON: {"action": "get" | "select" | "preview" | "patch" | "delete", "host"?: ..., ...}.
     /// </summary>
     public sealed class ModelActions
     {
         /// <summary>Most parts one change may touch.</summary>
-        public const int MaxParts = 100;
+        public const int MaxParts = 200;
         /// <summary>From this many parts on a change is confirmed even in <see cref="ModelChangeMode.Direct"/>.</summary>
         public const int ConfirmFrom = 21;
+        /// <summary>How long an approval for a whole request lasts, and how many parts it covers (the first call included).</summary>
+        public const int ApprovalMinutes = 10, ApprovalParts = 500;
         private const int MaxProposals = 20;
 
         /// <summary>Connected hosts with direct model access.</summary>
@@ -66,8 +95,11 @@ namespace Parametrus.Core.Modeling
         public Func<string, ICollection<string>> ManagedByGraph { get; set; }
         /// <summary>True while the editor solves the graph (the solution writes to the model itself).</summary>
         public Func<bool> Busy { get; set; }
-        /// <summary>Asks the user; false = discard. Without it, changes that need a confirmation are refused.</summary>
-        public Func<ModelConfirmation, Task<bool>> Confirm { get; set; }
+        /// <summary>Asks the user. Without it, changes that need a confirmation are refused.</summary>
+        public Func<ModelConfirmation, Task<ModelAnswer>> Confirm { get; set; }
+        /// <summary>YOLO mode: the user allowed everything in this host and model (arguments) for the open project, deleting included.</summary>
+        public Func<string, string, bool> Yolo { get; set; }
+        public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
         /// <summary>One entry per applied change (old and new state), e.g. for a log file.</summary>
         public Action<JsonObject> Log { get; set; }
 
@@ -80,6 +112,13 @@ namespace Parametrus.Core.Modeling
         private readonly List<Proposal> _proposals = new List<Proposal>();
         private bool _asking;
         private int _counter;
+        private ModelApproval _approval;
+
+        /// <summary>The running approval for a whole request, or null.</summary>
+        public ModelApproval Approval => _approval != null && UtcNow() < _approval.UntilUtc && _approval.PartsLeft > 0 ? _approval : null;
+
+        /// <summary>Ends the approval at once.</summary>
+        public void RevokeApproval() => _approval = null;
 
         public async Task<JsonObject> Handle(JsonObject request)
         {
@@ -93,7 +132,9 @@ namespace Parametrus.Core.Modeling
             {
                 case "get": return Get(host, request);
                 case "select": return Select(host, request);
-                case "patch": return await Patch(host, mode, request);
+                case "preview": return Preview(host, mode, request);
+                case "patch": return await Write(host, mode, request, false);
+                case "delete": return await Write(host, mode, request, true);
                 default: throw new ModelActionException("Unknown model action.");
             }
         }
@@ -176,56 +217,79 @@ namespace Parametrus.Core.Modeling
             public int Parts, Deletes;
         }
 
-        private async Task<JsonObject> Patch(IModelAccess host, ModelChangeMode mode, JsonObject a)
+        private static JsonArray Ops(JsonObject a) => a["ops"] is JsonArray ops && ops.Count > 0 ? ops : throw new ModelActionException("\"ops\" is required: a list of operations.");
+
+        private static JsonObject Describe(IModelAccess host, string model, Plan plan) => new JsonObject
         {
-            var opsJson = a["ops"] as JsonArray;
-            if (opsJson == null || opsJson.Count == 0) throw new ModelActionException("\"ops\" is required: a list of operations.");
+            ["host"] = host.HostName, ["model"] = model, ["parts"] = plan.Parts,
+            ["changes"] = new JsonArray(plan.Lines.Select(x => (JsonNode)x).ToArray()),
+        };
+
+        /// <summary>Why this change may be written without a question ("yolo", "request", "direct"), or null when the user has to be asked.</summary>
+        private string AllowedBy(IModelAccess host, string model, ModelChangeMode mode, Plan plan, string approval)
+        {
+            if (Yolo?.Invoke(host.HostName, model) == true) return "yolo";
+            if (plan.Deletes > 0) return null;
+            if (mode == ModelChangeMode.Direct && plan.Parts < ConfirmFrom) return "direct";
+            var ap = Approval;
+            if (ap == null || approval != ap.Token || ap.Host != host.HostName || ap.Model != model || plan.Parts > ap.PartsLeft) return null;
+            if (plan.Ops.Any(o => o.Creates) && !ap.Create) return null;
+            // parts made under this approval may be changed as well
+            if (!ap.Change && plan.Ops.Any(o => !o.Creates && !o.Ids.All(ap.Created.Contains))) return null;
+            return "request";
+        }
+
+        private JsonObject Preview(IModelAccess host, ModelChangeMode mode, JsonObject a)
+        {
+            var ops = Ops(a);
+            var model = host.ModelName();
+            var plan = MakePlan(host, ops);
+            var opsHash = Hash(ops.ToJsonString());
+            var token = Hash(opsHash + model + host.HostName + (++_counter).ToString(CultureInfo.InvariantCulture)).Substring(0, 12);
+            _proposals.Add(new Proposal { Token = token, Host = host.HostName, Model = model, OpsHash = opsHash, Revisions = plan.Revisions });
+            if (_proposals.Count > MaxProposals) _proposals.RemoveAt(0);
+            var result = Describe(host, model, plan);
+            result["applied"] = false;
+            result["proposal"] = token;
+            result["next"] = "Preview only. To write it call " + (plan.Deletes > 0 ? "model_delete" : "model_patch") + " with the same ops and proposal=\"" + token + "\""
+                + (AllowedBy(host, model, mode, plan, Str(a, "approval")) == null ? "; the user is then asked in the editor to confirm." : ".");
+            return result;
+        }
+
+        private async Task<JsonObject> Write(IModelAccess host, ModelChangeMode mode, JsonObject a, bool deleting)
+        {
+            var opsJson = Ops(a);
             var model = host.ModelName();
             var opsHash = Hash(opsJson.ToJsonString());
-            var apply = a["apply"] is JsonValue av && av.TryGetValue<bool>(out var ab) && ab;
             var plan = MakePlan(host, opsJson);
-
-            var result = new JsonObject
-            {
-                ["host"] = host.HostName, ["model"] = model, ["parts"] = plan.Parts,
-                ["changes"] = new JsonArray(plan.Lines.Select(x => (JsonNode)x).ToArray()),
-            };
-            var confirm = mode == ModelChangeMode.Confirm || plan.Deletes > 0 || plan.Parts >= ConfirmFrom;
-
-            if (!apply)
-            {
-                var token = Hash(opsHash + model + host.HostName + (++_counter).ToString(CultureInfo.InvariantCulture)).Substring(0, 12);
-                _proposals.Add(new Proposal { Token = token, Host = host.HostName, Model = model, OpsHash = opsHash, Revisions = plan.Revisions });
-                if (_proposals.Count > MaxProposals) _proposals.RemoveAt(0);
-                result["applied"] = false;
-                result["proposal"] = token;
-                result["next"] = "Preview only. To write it call model_patch again with the same ops, apply=true and proposal=\"" + token + "\""
-                    + (confirm ? "; the user is then asked in the editor to confirm." : ".");
-                return result;
-            }
+            if (plan.Deletes > 0 && !deleting) throw new ModelActionException("These ops delete parts: use model_delete (it also takes the other ops of the same request). Nothing was written.");
+            if (plan.Deletes == 0 && deleting) throw new ModelActionException("There is no delete op: use model_patch. Nothing was written.");
 
             var tok = Str(a, "proposal");
             var proposal = _proposals.FirstOrDefault(p => p.Token == tok);
             if (proposal == null || proposal.OpsHash != opsHash || proposal.Host != host.HostName)
-                throw new ModelActionException("First call model_patch without apply to get the preview and its proposal token, then repeat with apply=true, proposal=<token> and the same ops.");
+                throw new ModelActionException("First call model_preview to get the list of changes and its proposal token, then repeat the same ops here with proposal=<token>.");
             CheckUnchanged(proposal, model, plan);
 
-            if (confirm)
+            var reason = OneLine(Str(a, "reason"));
+            var allowedBy = AllowedBy(host, model, mode, plan, Str(a, "approval"));
+            var answer = ModelAnswer.Once;
+            if (allowedBy == null)
             {
                 if (_asking) throw new ModelActionException("The editor is still waiting for the user's answer to the previous change.");
                 if (Confirm == null) throw new ModelActionException("This change needs the user's confirmation, and this editor cannot ask for it.");
+                bool creates = plan.Ops.Any(o => o.Creates), changes = plan.Ops.Any(o => !o.Creates && o.Kind != ModelOpKind.Delete);
                 _asking = true;
-                bool ok;
                 try
                 {
-                    ok = await Confirm(new ModelConfirmation
+                    answer = await Confirm(new ModelConfirmation
                     {
-                        Host = host.HostName, Model = model, Reason = OneLine(Str(a, "reason")),
-                        Parts = plan.Parts, Deletes = plan.Deletes, Lines = plan.Lines,
+                        Host = host.HostName, Model = model, Reason = reason, Parts = plan.Parts, Deletes = plan.Deletes, Lines = plan.Lines,
+                        FollowUps = creates && changes ? "create and change" : creates ? "create" : changes ? "change" : null,
                     });
                 }
                 finally { _asking = false; }
-                if (!ok)
+                if (answer == ModelAnswer.Discard)
                 {
                     _proposals.Remove(proposal);
                     throw new ModelActionException("The user did not confirm the change; nothing was written. Do not retry without asking the user.");
@@ -235,23 +299,43 @@ namespace Parametrus.Core.Modeling
                 model = host.ModelName();
                 plan = MakePlan(host, opsJson);
                 CheckUnchanged(proposal, model, plan);
+                allowedBy = "dialog";
+                if (answer == ModelAnswer.Request && (creates || changes))
+                    _approval = new ModelApproval
+                    {
+                        Token = Guid.NewGuid().ToString("N").Substring(0, 12), Host = host.HostName, Model = model, Change = changes, Create = creates,
+                        UntilUtc = UtcNow().AddMinutes(ApprovalMinutes), PartsLeft = ApprovalParts,
+                    };
             }
 
             _proposals.Remove(proposal);
-            var reason = OneLine(Str(a, "reason"));
+            var approval = allowedBy == "request" || (allowedBy == "dialog" && answer == ModelAnswer.Request) ? _approval : null;
             var label = "Parametrus agent" + (string.IsNullOrWhiteSpace(reason) ? "" : ": " + (reason.Length > 60 ? reason.Substring(0, 60) : reason));
             var done = host.Apply(plan.Ops, label);
+            if (approval != null)
+            {
+                approval.PartsLeft -= plan.Parts;
+                approval.Created.UnionWith(done.Created);
+                approval.Created.UnionWith(done.Renamed.Where(kv => approval.Created.Contains(kv.Key)).Select(kv => kv.Value).ToList());
+            }
             Log?.Invoke(new JsonObject
             {
-                ["host"] = host.HostName, ["model"] = model, ["reason"] = reason, ["confirmed"] = confirm,
+                ["host"] = host.HostName, ["model"] = model, ["reason"] = reason, ["allowed_by"] = allowedBy,
                 ["ops"] = JsonNode.Parse(opsJson.ToJsonString()), ["before"] = plan.Before,
                 ["created"] = new JsonArray(done.Created.Select(x => (JsonNode)x).ToArray()),
                 ["renamed"] = new JsonObject(done.Renamed.Select(kv => new KeyValuePair<string, JsonNode>(kv.Key, kv.Value))), ["error"] = done.Error,
             });
             if (done.Error != null && done.RolledBack)
                 throw new ModelActionException(host.HostName + ": " + done.Error + " Nothing was changed.");
+            var result = Describe(host, model, plan);
             result["applied"] = done.Error == null;
-            result["confirmed_by_user"] = confirm;
+            result["allowed_by"] = allowedBy;
+            if (approval != null && Approval == approval)
+            {
+                result["approval"] = approval.Token;
+                result["approval_note"] = "The user approved this whole request. Pass this approval only with further model_preview/model_patch calls that belong to the same request, never for a new one. "
+                    + $"It ends at {approval.UntilUtc:HH:mm} UTC or after {approval.PartsLeft} more parts and never covers deleting.";
+            }
             if (done.Created.Count > 0) result["created"] = new JsonArray(done.Created.Select(x => (JsonNode)x).ToArray());
             if (done.Renamed.Count > 0) result["renamed"] = new JsonObject(done.Renamed.Select(kv => new KeyValuePair<string, JsonNode>(kv.Key, kv.Value)));
             if (done.Error != null)
@@ -264,7 +348,7 @@ namespace Parametrus.Core.Modeling
         {
             if (proposal.Model != model) throw new ModelActionException($"Another model is open now ({model}) than at the preview ({proposal.Model}). Preview again.");
             if (plan.Revisions.Count != proposal.Revisions.Count || plan.Revisions.Any(r => !proposal.Revisions.TryGetValue(r.Key, out var v) || v != r.Value))
-                throw new ModelActionException("Parts changed since the preview. Call model_patch without apply again.");
+                throw new ModelActionException("Parts changed since the preview. Call model_preview again.");
         }
 
         private Plan MakePlan(IModelAccess host, JsonArray opsJson)

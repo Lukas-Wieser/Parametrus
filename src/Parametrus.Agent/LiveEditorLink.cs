@@ -19,6 +19,8 @@ namespace Parametrus.Agent
         public string File { get; set; }
         public bool Dirty { get; set; }
         public bool Solving { get; set; }
+        /// <summary>The user allowed everything for this project (YOLO mode).</summary>
+        public bool Yolo { get; set; }
     }
 
     /// <summary>Connection from the tools to the project that is open in the running editor.</summary>
@@ -62,7 +64,7 @@ namespace Parametrus.Agent
         {
             var r = Call(new JsonObject { ["op"] = "info" }, false);
             if (r == null || r["ok"]?.GetValue<bool>() != true) return null;
-            return new LiveState { Enabled = r["enabled"]?.GetValue<bool>() == true, File = (string)r["file"], Dirty = r["dirty"]?.GetValue<bool>() == true, Solving = r["solving"]?.GetValue<bool>() == true };
+            return new LiveState { Enabled = r["enabled"]?.GetValue<bool>() == true, File = (string)r["file"], Dirty = r["dirty"]?.GetValue<bool>() == true, Solving = r["solving"]?.GetValue<bool>() == true, Yolo = r["yolo"]?.GetValue<bool>() == true };
         }
 
         public string Get()

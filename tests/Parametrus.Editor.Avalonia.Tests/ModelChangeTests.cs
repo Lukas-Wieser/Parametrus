@@ -23,15 +23,16 @@ namespace Parametrus.Editor.Avalonia.Tests
     {
         private static readonly ModelConfirmation Change = new ModelConfirmation
         {
-            Host = "FreeCAD", Model = "/projects/hall.FCStd", Reason = "beams too weak", Parts = 2, Deletes = 1,
+            Host = "FreeCAD", Model = "/projects/hall.FCStd", Reason = "beams too weak", Parts = 2, Deletes = 1, FollowUps = "change",
             Lines = new[] { "beam HEA200 'Beam HEA200' [Member]: profile HEA200 → HEA240", "delete plate PL10 'Plate' [Structure]" },
         };
 
         [AvaloniaTheory]
-        [InlineData("Apply", true)]
-        [InlineData("Discard", false)]
-        [InlineData(null, false)]
-        public async Task Only_the_apply_button_confirms(string button, bool expected)
+        [InlineData("Allow this request", ModelAnswer.Request)]
+        [InlineData("Only this change", ModelAnswer.Once)]
+        [InlineData("Discard", ModelAnswer.Discard)]
+        [InlineData(null, ModelAnswer.Discard)]
+        public async Task Only_its_buttons_confirm(string button, ModelAnswer expected)
         {
             var owner = new Window { Width = 900, Height = 700 };
             owner.Show();
@@ -44,7 +45,53 @@ namespace Parametrus.Editor.Avalonia.Tests
                 Assert.DoesNotContain(buttons, b => b.IsDefault);                            // Enter must not confirm by accident
                 Assert.Equal("Discard", (string)buttons.Single(b => b.IsCancel).Content);
                 var dir = System.Environment.GetEnvironmentVariable("PARAMETRUS_TEST_SHOTS");
-                if (dir != null) win.CaptureRenderedFrame().Save(System.IO.Path.Combine(dir, "model-change-dialog.png"));
+                if (dir != null) win.CaptureRenderedFrame()?.Save(System.IO.Path.Combine(dir, "model-change-dialog.png"));
+                if (button == null) win.Close();
+                else buttons.Single(b => (string)b.Content == button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(expected, await answer);
+            }
+            finally { owner.Close(); }
+        }
+
+        [AvaloniaTheory]
+        [InlineData("Apply", ModelAnswer.Once)]
+        [InlineData("Discard", ModelAnswer.Discard)]
+        public async Task Deleting_alone_offers_no_approval_for_more(string button, ModelAnswer expected)
+        {
+            var owner = new Window { Width = 900, Height = 700 };
+            owner.Show();
+            try
+            {
+                var answer = Dialogs.ConfirmModelChange(owner, new ModelConfirmation { Host = "Tekla", Model = "m", Parts = 1, Deletes = 1, Lines = new[] { "delete beam" } });
+                Dispatcher.UIThread.RunJobs();
+                var buttons = owner.OwnedWindows.OfType<DialogWindow>().Single().GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).ToList();
+                Assert.Equal(new[] { "Apply", "Discard" }, buttons.Select(b => (string)b.Content));
+                buttons.Single(b => (string)b.Content == button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(expected, await answer);
+            }
+            finally { owner.Close(); }
+        }
+
+        [AvaloniaTheory]
+        [InlineData("Switch on YOLO mode", true)]
+        [InlineData("Cancel", false)]
+        [InlineData(null, false)]
+        public async Task Yolo_mode_needs_its_button(string button, bool expected)
+        {
+            var owner = new Window { Width = 900, Height = 700 };
+            owner.Show();
+            try
+            {
+                var answer = Dialogs.ConfirmYolo(owner, "/projects/hall.prmtrs", new[] { "FreeCAD: /projects/hall.FCStd" }, true);
+                Dispatcher.UIThread.RunJobs();
+                var win = owner.OwnedWindows.OfType<DialogWindow>().Single();
+                var buttons = win.GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).ToList();
+                Assert.DoesNotContain(buttons, b => b.IsDefault);
+                Assert.Contains(win.GetVisualDescendants().OfType<TextBlock>(), t => t.Text != null && t.Text.Contains("including deleting parts"));
+                var dir = System.Environment.GetEnvironmentVariable("PARAMETRUS_TEST_SHOTS");
+                if (dir != null) win.CaptureRenderedFrame()?.Save(System.IO.Path.Combine(dir, "yolo-dialog.png"));
                 if (button == null) win.Close();
                 else buttons.Single(b => (string)b.Content == button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();

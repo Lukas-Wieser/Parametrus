@@ -40,6 +40,8 @@ namespace Parametrus.Core.Mcp
         public string File { get; set; }
         public bool Dirty { get; set; }
         public bool Solving { get; set; }
+        /// <summary>The user allowed everything for this project without questions (YOLO mode).</summary>
+        public bool Yolo { get; set; }
     }
 
     public sealed class LiveApplyResult
@@ -215,7 +217,7 @@ namespace Parametrus.Core.Mcp
                 {
                     case "info":
                         var i = _host.GetInfo();
-                        return new JsonObject { ["ok"] = true, ["enabled"] = i.Enabled, ["file"] = i.File, ["dirty"] = i.Dirty, ["solving"] = i.Solving };
+                        return new JsonObject { ["ok"] = true, ["enabled"] = i.Enabled, ["file"] = i.File, ["dirty"] = i.Dirty, ["solving"] = i.Solving, ["yolo"] = i.Yolo };
                     case "get":
                         if (!_host.GetInfo().Enabled) return Fail("Live access is switched off in the editor (Help > Connect AI agent).");
                         var text = _host.GetText();

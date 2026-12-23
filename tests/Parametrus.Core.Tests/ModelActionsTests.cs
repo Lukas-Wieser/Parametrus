@@ -25,6 +25,7 @@ namespace Parametrus.Core.Tests
             public readonly Dictionary<string, ModelPart> Parts = new Dictionary<string, ModelPart>();
             public readonly List<string> Labels = new List<string>();
             public List<ModelOp> Written;
+            public string NextId;
 
             public ModelPart Add(string id, string profile = "HEA200", string origin = null, string component = null, bool section = true) => Parts[id] = new ModelPart
             {
@@ -46,7 +47,9 @@ namespace Parametrus.Core.Tests
                 Written = ops.ToList();
                 foreach (var op in ops.Where(o => o.Kind == ModelOpKind.Set && o.Profile != null))
                     foreach (var id in op.Ids) Parts[id].Profile = op.Profile;
-                return new ModelApplyResult { Applied = ops.Count };
+                var done = new ModelApplyResult { Applied = ops.Count };
+                if (ops.Any(o => o.Creates)) done.Created.Add(NextId ?? "new");
+                return done;
             }
         }
 
@@ -55,7 +58,7 @@ namespace Parametrus.Core.Tests
         private readonly List<JsonObject> _log = new List<JsonObject>();
         private readonly List<string> _managed = new List<string>();
         private ModelChangeMode _mode = ModelChangeMode.Confirm;
-        private Func<bool> _answer = () => true;
+        private Func<ModelAnswer> _answer = () => ModelAnswer.Once;
         private bool _busy;
         private readonly ModelActions _actions;
 
@@ -73,8 +76,9 @@ namespace Parametrus.Core.Tests
         private string Refused(string json) => Assert.Throws<ModelActionException>(() => Run(json)).Message;
 
         private const string SetA = "[{\"op\":\"set\",\"ids\":[\"a\"],\"profile\":\"HEA240\"}]";
-        private static string Preview(string ops) => "{\"action\":\"patch\",\"ops\":" + ops + "}";
-        private static string Write(string ops, string token) => "{\"action\":\"patch\",\"apply\":true,\"reason\":\"heavier\",\"proposal\":\"" + token + "\",\"ops\":" + ops + "}";
+        private static string Preview(string ops) => "{\"action\":\"preview\",\"ops\":" + ops + "}";
+        private static string Write(string ops, string token, string approval = null) =>
+            "{\"action\":\"" + (ops.Contains("\"delete\"") ? "delete" : "patch") + "\"," + (approval == null ? "" : "\"approval\":\"" + approval + "\",") + "\"reason\":\"heavier\",\"proposal\":\"" + token + "\",\"ops\":" + ops + "}";
         private string Token(string ops) => (string)Run(Preview(ops))["proposal"];
 
         [Fact]
@@ -93,13 +97,13 @@ namespace Parametrus.Core.Tests
             Assert.False((bool)preview["applied"]);
             Assert.Contains("HEA200 → HEA240", (string)preview["changes"][0]);
             Assert.Null(_model.Written);
-            Assert.Contains("First call model_patch without apply", Refused(Write(SetA, "nope")));
-            Assert.Contains("First call model_patch without apply", Refused(Write(SetA.Replace("240", "260"), (string)preview["proposal"])));   // other ops
+            Assert.Contains("First call model_preview", Refused(Write(SetA, "nope")));
+            Assert.Contains("First call model_preview", Refused(Write(SetA.Replace("240", "260"), (string)preview["proposal"])));   // other ops
             Assert.Empty(_asked);
 
             var done = Run(Write(SetA, (string)preview["proposal"]));
             Assert.True((bool)done["applied"]);
-            Assert.True((bool)done["confirmed_by_user"]);
+            Assert.Equal("dialog", (string)done["allowed_by"]);
             Assert.Equal("HEA240", _model.Parts["a"].Profile);
             Assert.Equal("Parametrus agent: heavier", _model.Labels.Single());
             Assert.Equal("heavier", _asked.Single().Reason);
@@ -110,7 +114,7 @@ namespace Parametrus.Core.Tests
         [Fact]
         public void Discard_writes_nothing()
         {
-            _answer = () => false;
+            _answer = () => ModelAnswer.Discard;
             Assert.Contains("did not confirm", Refused(Write(SetA, Token(SetA))));
             Assert.Null(_model.Written);
             Assert.Empty(_log);
@@ -135,7 +139,7 @@ namespace Parametrus.Core.Tests
             Assert.Contains("Another model is open", Refused(Write(SetA, t)));
             // changed while the question was open
             t = Token(SetA);
-            _answer = () => { _model.Parts["a"].Name = "X"; return true; };
+            _answer = () => { _model.Parts["a"].Name = "X"; return ModelAnswer.Once; };
             Assert.Contains("changed since the preview", Refused(Write(SetA, t)));
             Assert.Null(_model.Written);
         }
@@ -169,7 +173,135 @@ namespace Parametrus.Core.Tests
             var more = Set(21);
             Run(Write(more, Token(more)));
             Assert.Equal(2, _asked.Count);
-            Assert.Contains("at most 100", Refused(Preview(Set(101))));
+            Assert.Contains("at most 200", Refused(Preview(Set(201))));
+        }
+
+        private JsonObject Do(string ops, string approval = null) => Run(Write(ops, Token(ops), approval));
+        private static string Rename(params string[] ids) => "[{\"op\":\"set\",\"name\":\"X\",\"ids\":[" + string.Join(",", ids.Select(i => "\"" + i + "\"")) + "]}]";
+        private const string Beam = "[{\"op\":\"create_beam\",\"start\":[0,0,0],\"end\":[1000,0,0],\"profile\":\"HEA200\"}]";
+        private const string DeleteB = "[{\"op\":\"delete\",\"ids\":[\"b\"]}]";
+
+        [Fact]
+        public void One_answer_covers_the_follow_up_calls_of_a_request()
+        {
+            _answer = () => ModelAnswer.Request;
+            Assert.Equal("change", Ask(SetA).FollowUps);
+            var approval = (string)Do(SetA.Replace("240", "260"))["approval"];
+            _asked.Clear();
+            for (int i = 0; i < 15; i++) Assert.Equal("request", (string)Do(Rename("a", "b"), approval)["allowed_by"]);
+            Assert.Empty(_asked);
+            Assert.Equal("request", (string)_log.Last()["allowed_by"]);
+
+            // what the user has not seen is asked: deleting, creating, and a call without the approval (another request)
+            _answer = () => ModelAnswer.Once;
+            Do(Beam, approval); Assert.Equal("create", _asked.Last().FollowUps);
+            Do(Rename("a")); Do(Rename("a"), "guessed");
+            Do(DeleteB, approval); Assert.Null(_asked.Last().FollowUps);
+            Assert.Equal(4, _asked.Count);
+        }
+
+        private ModelConfirmation Ask(string ops) { Do(ops); return _asked.Last(); }
+
+        [Fact]
+        public void The_approval_ends_by_time_parts_model_and_click()
+        {
+            var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            _actions.UtcNow = () => now;
+            string Allowed() { _answer = () => ModelAnswer.Request; var t = (string)Do(SetA)["approval"]; _answer = () => ModelAnswer.Once; _asked.Clear(); return t; }
+
+            var a = Allowed();
+            now = now.AddMinutes(9); Do(Rename("a"), a); Assert.Empty(_asked);
+            now = now.AddMinutes(1); Do(Rename("a"), a); Assert.Single(_asked);
+            Assert.Null(_actions.Approval);
+
+            a = Allowed();
+            _model.Name = "C:/models/other"; Do(Rename("a"), a); Assert.Single(_asked);
+
+            a = Allowed();
+            _actions.RevokeApproval(); Do(Rename("a"), a); Assert.Single(_asked);
+
+            a = Allowed();                                                    // 1 of 500 parts
+            var many = Enumerable.Range(0, 200).Select(i => "m" + i).ToArray();
+            foreach (var id in many) _model.Add(id);
+            Do(Rename(many), a); Do(Rename(many), a); Assert.Empty(_asked);
+            Do(Rename(many), a); Assert.Single(_asked);
+        }
+
+        [Fact]
+        public void An_approval_for_creating_covers_the_new_parts_but_not_the_others()
+        {
+            _answer = () => ModelAnswer.Request;
+            _model.NextId = "new1"; _model.Add("new1");
+            var a = (string)Do(Beam)["approval"];
+            _answer = () => ModelAnswer.Once; _asked.Clear();
+            Do(Rename("new1"), a); Assert.Empty(_asked);
+            Do(Rename("new1", "b"), a); Assert.Single(_asked);
+        }
+
+        [Fact]
+        public void Deleting_has_its_own_action_that_takes_the_rest_of_the_request_along()
+        {
+            const string ops = "[{\"op\":\"set\",\"ids\":[\"a\"],\"profile\":\"HEA240\"},{\"op\":\"delete\",\"ids\":[\"b\"]}]";
+            var token = Token(ops);
+            Assert.Contains("use model_delete", Refused("{\"action\":\"patch\",\"proposal\":\"" + token + "\",\"ops\":" + ops + "}"));
+            Assert.Contains("use model_patch", Refused("{\"action\":\"delete\",\"proposal\":\"" + Token(SetA) + "\",\"ops\":" + SetA + "}"));
+            Assert.Null(_model.Written);
+            Run(Write(ops, token));
+            Assert.Equal(1, _asked.Single().Deletes);
+            Assert.Equal(2, _model.Written.Count);
+        }
+
+        [Fact]
+        public void Yolo_writes_everything_for_its_model_but_keeps_the_locks()
+        {
+            _actions.Yolo = (host, model) => host == "Tekla" && model == "C:/models/hall";
+            var many = Enumerable.Range(0, 150).Select(i => "m" + i).ToArray();
+            foreach (var id in many) _model.Add(id);
+            Do(Rename(many));
+            Assert.Equal("yolo", (string)Do(DeleteB)["allowed_by"]);
+            Assert.Empty(_asked);
+            Assert.Equal(new[] { "yolo", "yolo" }, _log.Select(l => (string)l["allowed_by"]));
+
+            _managed.Add("a");
+            Assert.Contains("Made by a graph", Refused(Preview(SetA)));
+            _managed.Clear();
+            _mode = ModelChangeMode.Off;
+            Assert.Contains("switched off", Refused(Preview(SetA)));
+            _mode = ModelChangeMode.Direct;
+            _model.Name = "C:/models/other";
+            Do(DeleteB);
+            Assert.Single(_asked);
+        }
+
+        [Fact]
+        public void Yolo_approvals_belong_to_project_and_model_and_only_files_survive_a_restart()
+        {
+            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "prmtrs-yolo-" + Guid.NewGuid().ToString("N"));
+            var file = System.IO.Path.Combine(dir, "yolo.json");
+            string hall = System.IO.Path.Combine(dir, "hall.prmtrs"), model = System.IO.Path.Combine(dir, "hall.FCStd");
+            try
+            {
+                var y = new YoloApprovals(file);
+                y.Allow(hall, "FreeCAD", model);
+                y.Allow(hall, "Blender", "unsaved file (Scene)");
+                Assert.True(y.Allows(hall, "FreeCAD", model) && y.Allows(hall, "Blender", "unsaved file (Scene)"));
+                Assert.False(y.Allows(hall, "Tekla", model) || y.Allows(hall + "x", "FreeCAD", model) || y.Allows(hall, "FreeCAD", model + "x"));
+
+                y = new YoloApprovals(file);
+                Assert.True(y.Allows(hall, "FreeCAD", model));
+                Assert.False(y.Allows(hall, "Blender", "unsaved file (Scene)"));
+
+                y.Allow("unsaved project 1", "FreeCAD", model);
+                y.Rename("unsaved project 1", hall + "2");
+                y.Revoke(hall);
+                y = new YoloApprovals(file);
+                Assert.Empty(y.Of(hall));
+                Assert.True(y.Allows(hall + "2", "FreeCAD", model));
+
+                System.IO.File.WriteAllText(file, "not json");
+                Assert.Empty(new YoloApprovals(file).Of(hall + "2"));
+            }
+            finally { if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true); }
         }
 
         [Fact]

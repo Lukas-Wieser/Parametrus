@@ -77,14 +77,17 @@ namespace Parametrus.Agent
                 case "graph_image": return GraphImage(args);
                 case "graph_validate": return GraphValidate(args);
                 case "node_output": return NodeOutput(args);
-                case "graph_patch": return GraphPatchTool(args);
+                case "graph_preview": return GraphPatchTool(args, true);
+                case "graph_patch": return GraphPatchTool(args, false);
                 case "graph_new": return GraphNew(args);
                 case "history_list": return HistoryList(args);
                 case "history_diff": return HistoryDiff(args);
                 case "history_restore": return HistoryRestore(args);
                 case "model_get": return Model("get", args);
                 case "model_select": return Model("select", args);
+                case "model_preview": NoWrite(); return Model("preview", args);
                 case "model_patch": NoWrite(); return Model("patch", args);
+                case "model_delete": NoWrite(); return Model("delete", args);
                 default: throw new ToolException($"Unknown tool '{tool}'.");
             }
         }
@@ -339,13 +342,16 @@ namespace Parametrus.Agent
             return new JsonObject { ["file"] = file, ["created"] = true };
         }
 
-        private JsonNode GraphPatchTool(JsonObject a)
+        private JsonNode GraphPatchTool(JsonObject a, bool preview)
         {
             NoWrite();
             var file = Resolve(a);
             var ops = a["ops"] as JsonArray ?? throw new ToolException("\"ops\" (list of operations) is required.");
             if (ops.Count == 0) throw new ToolException("\"ops\" is empty.");
-            var apply = Bool(a, "apply", false);
+            // in YOLO mode the user has allowed everything for the project open in the editor
+            bool propose = _opt.Mode == ApplyMode.Propose && !(IsLive(file) && LiveInfo().Yolo);
+            // "apply" is not in the schema any more: graph_patch writes, except without the token it needs in propose mode
+            var apply = !preview && Bool(a, "apply", !propose || Str(a, "proposal") != null);
             var reason = Str(a, "reason");
             var text = ReadText(file);
             var doc = Parse(text, file);
@@ -388,19 +394,19 @@ namespace Parametrus.Agent
                 _proposals[token] = (fileHash, opsHash);
                 _previews[token] = (file, Json.Compact(after));
                 result["proposal"] = token;
-                result["next"] = _opt.Mode == ApplyMode.Propose
-                    ? "Preview only. Show the diff to the user; to write it, call graph_patch again with the same ops, apply=true and proposal=\"" + token + "\"."
-                    : "Preview only. To write it, call graph_patch again with the same ops and apply=true.";
+                result["next"] = propose
+                    ? "Preview only. Show the diff to the user; to write it, call graph_patch with the same ops and proposal=\"" + token + "\"."
+                    : "Preview only. To write it, call graph_patch with the same ops.";
                 return result;
             }
 
-            if (_opt.Mode == ApplyMode.Propose)
+            if (propose)
             {
                 var token = Str(a, "proposal");
                 if (token == null || !_proposals.TryGetValue(token, out var p) || p.opsHash != opsHash)
-                    throw new ToolException("Apply mode is 'propose': first call graph_patch without apply to get a diff and a proposal token, then repeat with apply=true and proposal=<token> and the same ops.");
+                    throw new ToolException("Apply mode is 'propose': first call graph_preview to get a diff and a proposal token, then graph_patch with proposal=<token> and the same ops.");
                 if (p.fileHash != fileHash)
-                    throw new ToolException("The file changed since the proposal was made. Call graph_patch again without apply to get a fresh proposal.");
+                    throw new ToolException("The file changed since the proposal was made. Call graph_preview again to get a fresh proposal.");
             }
             if (res.Errors > before.Errors && !Bool(a, "allow_errors", false))
                 throw new ToolException("The patch adds validation errors; refusing to write. Fix it, or pass allow_errors=true if this is intended.");
@@ -619,6 +625,7 @@ namespace Parametrus.Agent
             o["saved"] = li.File != null;
             o["unsaved_changes"] = li.Dirty;
             o["solving"] = li.Solving;
+            if (li.Yolo) o["yolo"] = "The user switched on YOLO mode for this project and the model open with it: write without asking in the chat or waiting for a yes. Still say what you changed.";
             o["note"] = "Tools without \"file\" (or file=\"live\") work on this open project; changes appear in the editor and can be undone there. The editor decides itself whether to solve afterwards.";
             return o;
         }
