@@ -35,7 +35,7 @@ namespace Parametrus.Core.Hosting
         {
             new[] { "tekla.model.beam", "freecad.bim.beam", "blender.struct.beam", "detailcraft.struct.beam" },
             new[] { "tekla.model.column", "freecad.bim.column", "blender.struct.column", "detailcraft.struct.column" },
-            new[] { "tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam" },
+            new[] { "tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam", "detailcraft.struct.polybeam" },
             new[] { "tekla.model.contourplate", "freecad.bim.plate", "blender.struct.plate" },
             new[] { "tekla.preset.plane", "freecad.preset.plane", "blender.preset.plane", "detailcraft.preset.plane" },
             new[] { "tekla.preset.rotation", "freecad.preset.rotation", "blender.preset.rotation", "detailcraft.preset.rotation" },

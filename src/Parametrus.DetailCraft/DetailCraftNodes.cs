@@ -40,6 +40,12 @@ namespace Parametrus.DetailCraft
         protected override void Answered(SolveAccess da, JsonNode answer) => Warnings.Report(da, answer);
     }
 
+    [Node("detailcraft.struct.polybeam", "Poly Beam", "DetailCraft", "Structure", Description = "Creates/updates one straight beam per segment of a polyline (DetailCraft has no poly beam: no mitres, no arcs).", Keywords = "part bent polyline create")]
+    public sealed class DcPolyBeamNode : BridgePolyBeamNode<DcMember, DetailCraftBinding>
+    {
+        protected override void Answered(SolveAccess da, JsonNode answer) => Warnings.Report(da, answer);
+    }
+
     [Node("detailcraft.part.attributes", "Part Attributes", "DetailCraft", "Position", Description = "Bundles name, profile, material, phase into one value for 'Beam From Line'.", Keywords = "attributes properties bundle name profile material phase")]
     public sealed class DcPartAttributesNode : BridgePartAttributesNode { }
 

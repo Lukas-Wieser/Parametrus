@@ -232,6 +232,43 @@ namespace Parametrus.DetailCraft.Tests
         }
 
         [Fact]
+        public void PolyBeam_IsOneBeamPerSegment_UpdatedShortenedAndDeletedTogether()
+        {
+            var g = new NodeGraph();
+            var n = g.Add(new DcPolyBeamNode());
+            List<object> Points(params double[] xz) => Enumerable.Range(0, xz.Length / 2).Select(i => (object)new Point3(xz[2 * i], 0, xz[2 * i + 1])).ToList();
+            void SetPoints(params double[] xz) => n.Inputs.First(i => i.Name == "Points").PersistentData = DataTree.FromList(Points(xz));
+            SetPoints(0, 0, 0, 1000, 1000, 2000, 2000, 2000);        // vertical, raked, horizontal (a stringer)
+            Set(n, "Profile", "UPN200");
+            g.Solve();
+            Assert.Equal(3, _studio.Members.Count);
+            Assert.All(_studio.Members.Values, m => Assert.Equal("beam", (string)m["type"]));
+            Assert.Equal("Polybeam 'b1,b2,b3'", n.Outputs[0].Data.AllData().Single().ToString());
+
+            SetPoints(0, 0, 0, 1000, 1000, 2000);
+            Solve(g, n);
+            Assert.Equal(new[] { "m1", "m2" }, _studio.Members.Keys.OrderBy(k => k));
+
+            var state = new Dictionary<string, string>();
+            n.WriteState(state);
+            var loaded = (DcPolyBeamNode)g.Add(new DcPolyBeamNode());
+            loaded.ReadState(state);
+            ((INodeCommands)loaded).GetCommands().First(c => c.Name.StartsWith("Delete created")).Execute();
+            Assert.Empty(_studio.Members);
+        }
+
+        // the section is carried over the bends: a stringer (level, raked, level) keeps its web on the same side
+        [Fact]
+        public void PolyBeam_SectionFollowsTheBends()
+        {
+            var upn = DetailCraftProfiles.Find("UPN200");
+            var p = DcPlacement.Polyline(new[] { new Point3(0, 0, 0), new Point3(3000, 0, 0), new Point3(5000, 0, 2000), new Point3(7000, 0, 2000) }, upn);
+            Assert.All(p, m => Assert.Equal(180, m.Rotation, 3));
+            var beam = DcPlacement.Of(new Point3(0, 0, 0), new Point3(3000, 0, 0), upn);
+            Assert.Equal(beam.Rotation, p[0].Rotation, 3);
+        }
+
+        [Fact]
         public void TekLaFilesLoadTheDetailCraftNodes() =>
             Assert.Contains("detailcraft.struct.beam", HostNodes.Equivalents("tekla.model.beam"));
 

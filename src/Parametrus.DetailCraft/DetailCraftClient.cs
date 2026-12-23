@@ -59,7 +59,7 @@ namespace Parametrus.DetailCraft
 
     /// <summary>
     /// Speaks the bridge commands of the shared bake nodes (beam, column, delete) and turns them into DetailCraft's
-    /// member tools. Every change is one undo step in DetailCraft.
+    /// member tools (a poly beam is one beam per segment). Every change is one undo step in DetailCraft.
     /// </summary>
     public sealed class DetailCraftClient : BridgeClient
     {
@@ -77,6 +77,7 @@ namespace Parametrus.DetailCraft
                     case "ping": return Tool("detail_app_info", new JsonObject());
                     case "beam": return Member("beam", args);
                     case "column": return Member("column", args);
+                    case "polybeam": return PolyBeam(args);
                     case "delete": return Delete(args);
                     case "doc.recompute": return null;
                     default: throw new BridgeException($"'{cmd}' is not supported for DetailCraft yet.");
@@ -107,9 +108,7 @@ namespace Parametrus.DetailCraft
 
         private JsonNode Member(string type, JsonObject a)
         {
-            var profileName = (string)a["profile"];
-            var profile = DetailCraftProfiles.Find(profileName)
-                ?? throw new BridgeException($"Profile '{profileName}' is not available in DetailCraft (IPE, HEA, HEB, UPN, equal angles, CHS, SHS/RHS, PL; UPE and HEM as custom profiles).");
+            var profile = ProfileOf(a);
             DcPlacement p;
             try
             {
@@ -117,7 +116,56 @@ namespace Parametrus.DetailCraft
                     (string)a["rotation"], D(a["rotation_offset"]), (string)a["plane"], D(a["plane_offset"]), (string)a["depth"], D(a["depth_offset"]));
             }
             catch (ArgumentException ex) { throw new BridgeException(ex.Message); }
+            return Place(type, a, profile, p, (string)a["name"]);
+        }
 
+        /// <summary>One straight beam per segment; the key of the node's object is the keys of all of them.</summary>
+        private JsonNode PolyBeam(JsonObject a)
+        {
+            var profile = ProfileOf(a);
+            List<DcPlacement> segments;
+            try
+            {
+                segments = DcPlacement.Polyline((a["points"] as JsonArray ?? new JsonArray()).Select(P).ToList(), profile,
+                    (string)a["rotation"], D(a["rotation_offset"]), (string)a["plane"], D(a["plane_offset"]), (string)a["depth"], D(a["depth_offset"]));
+            }
+            catch (ArgumentException ex) { throw new BridgeException(ex.Message); }
+
+            var previous = ((string)a["name"])?.Split('|') ?? new string[0];
+            var made = new List<JsonNode>();
+            try
+            {
+                for (int i = 0; i < segments.Count; i++)
+                    made.Add(Place("beam", a, profile, segments[i], i < previous.Length ? previous[i] : null));
+            }
+            catch
+            {
+                // members added by this call would be remembered nowhere: take them away again
+                try { Delete(new JsonObject { ["names"] = new JsonArray(made.Select(m => (string)m["key"]).Where(k => !previous.Any(q => DcKey.Parse(q)?.Id == DcKey.Parse(k).Id)).Select(k => (JsonNode)k).ToArray()) }); }
+                catch (Exception) { /* the first error is the one to report */ }
+                throw;
+            }
+            if (previous.Length > segments.Count)
+                Delete(new JsonObject { ["names"] = new JsonArray(previous.Skip(segments.Count).Select(k => (JsonNode)k).ToArray()) });
+
+            var warnings = made.Select(m => (string)m["warning"]).Where(w => w.Length > 0).ToList();
+            if (D(a["radius"]) > 0 && segments.Count > 1) warnings.Add("The poly beam is made of straight beams, the arc radius is not applied.");
+            return new JsonObject
+            {
+                ["id"] = string.Join(",", made.Select(m => (string)m["id"])), ["key"] = string.Join("|", made.Select(m => (string)m["key"])),
+                ["type"] = "polybeam", ["mark"] = string.Join(",", made.Select(m => (string)m["mark"]).Distinct()), ["warning"] = string.Join(" ", warnings),
+            };
+        }
+
+        private static DcProfile ProfileOf(JsonObject a)
+        {
+            var name = (string)a["profile"];
+            return DetailCraftProfiles.Find(name)
+                ?? throw new BridgeException($"Profile '{name}' is not available in DetailCraft (IPE, HEA, HEB, UPN, equal angles, CHS, SHS/RHS, PL; UPE and HEM as custom profiles).");
+        }
+
+        private JsonNode Place(string type, JsonObject a, DcProfile profile, DcPlacement p, string previousKey)
+        {
             var name = (string)a["label"] ?? "";
             var fields = new JsonObject
             {
@@ -130,7 +178,7 @@ namespace Parametrus.DetailCraft
             var hash = Hash(fields.ToJsonString());
 
             var warning = "";
-            var previous = DcKey.Parse((string)a["name"]);
+            var previous = DcKey.Parse(previousKey);
             if (previous != null)
             {
                 var now = Read(previous.Id);
@@ -160,9 +208,9 @@ namespace Parametrus.DetailCraft
         private JsonNode Delete(JsonObject a)
         {
             var ids = new List<string>();
-            foreach (var n in a?["names"] as JsonArray ?? new JsonArray())
+            foreach (var key in (a?["names"] as JsonArray ?? new JsonArray()).SelectMany(n => ((string)n ?? "").Split('|')))
             {
-                var k = DcKey.Parse((string)n);
+                var k = DcKey.Parse(key);
                 if (k != null && !ids.Contains(k.Id) && k.Matches(Read(k.Id))) ids.Add(k.Id);
             }
             // member_delete takes at most 1000 ids

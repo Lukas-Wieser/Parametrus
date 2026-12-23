@@ -295,6 +295,7 @@ namespace Parametrus.Editor
             ["detailcraft.part.positionsettings"] = "s:M8,2 V14 M2,8 H14 M5,5 L11,11",
             ["detailcraft.struct.beam"] = "sf:M1,5 H15 M1,11 H15 M1,5 V11 M15,5 V11|M1,7.5 H15 V8.5 H1 Z",
             ["detailcraft.struct.column"] = "sf:M5,1 V15 M11,1 V15 M5,1 H11 M5,15 H11|M7.5,1 H8.5 V15 H7.5 Z",
+            ["detailcraft.struct.polybeam"] = "s:M1,12 L6,5 H15 M1,15 L6,8 H15",
             ["detailcraft.preset.plane"] = "s:M2,3 V13 M8,3 V13 M14,3 V13 M5,8 H11",
             ["detailcraft.preset.rotation"] = "s:M8,2 A6,6 0 1 1 2,8 M2,8 L1,5 M2,8 L5,7",
             ["detailcraft.preset.depth"] = "s:M3,5 H11 V13 H3 Z M3,5 L6,2 H14 L11,5 M14,2 V10 L11,13",

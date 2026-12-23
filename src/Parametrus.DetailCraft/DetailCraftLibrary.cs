@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -31,8 +32,9 @@ namespace Parametrus.DetailCraft
 
         public static DcMember FromKey(string key)
         {
-            var k = DcKey.Parse(key);
-            return k == null ? new DcMember(key) : new DcMember(k.Id, key, k.Type);
+            var parts = (key ?? "").Split('|').Select(DcKey.Parse).ToList();
+            if (parts.Any(k => k == null)) return new DcMember(key);
+            return new DcMember(string.Join(",", parts.Select(k => k.Id)), key, parts.Count > 1 ? "polybeam" : parts[0].Type);
         }
 
         public bool Equals(DcMember other) => other != null && other.Id == Id;

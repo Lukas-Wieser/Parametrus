@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System;
+using System.Collections.Generic;
 using Parametrus.Core.Geometry;
 
 namespace Parametrus.DetailCraft
@@ -28,6 +29,47 @@ namespace Parametrus.DetailCraft
         public static DcPlacement Of(Point3 start, Point3 end, DcProfile profile, string rotation = "TOP", double rotationOffset = 0,
             string plane = "MIDDLE", double planeOffset = 0, string depth = "MIDDLE", double depthOffset = 0)
         {
+            var (off, _, v) = Frame(start, end, profile, rotation, rotationOffset, plane, planeOffset, depth, depthOffset);
+            return InDetailCraft(start, end, off, v, profile);
+        }
+
+        /// <summary>
+        /// A poly beam as one straight member per segment (no mitres, no arcs). The first segment is placed like a beam,
+        /// the section is then carried along by the bends only (as polybeam_rings in profiles.py), so it does not twist.
+        /// </summary>
+        public static List<DcPlacement> Polyline(IReadOnlyList<Point3> points, DcProfile profile, string rotation = "TOP", double rotationOffset = 0,
+            string plane = "MIDDLE", double planeOffset = 0, string depth = "MIDDLE", double depthOffset = 0)
+        {
+            var pts = new List<Point3>();
+            foreach (var p in points)
+                if (pts.Count == 0 || (p - pts[pts.Count - 1]).Length > 1e-6) pts.Add(p);
+            if (pts.Count < 2) throw new ArgumentException("At least 2 different points are required.");
+
+            var (off, u, v) = Frame(pts[0], pts[1], profile, rotation, rotationOffset, plane, planeOffset, depth, depthOffset);
+            double offU = Dot(off, u), offV = Dot(off, v);
+            var w = Unit(pts[1] - pts[0]);
+            var members = new List<DcPlacement>();
+            for (int i = 0; i + 1 < pts.Count; i++)
+            {
+                var x = Unit(pts[i + 1] - pts[i]);
+                var axis = Cross(w, x);
+                if (axis.Length > 1e-12)
+                {
+                    var angle = Math.Atan2(axis.Length, Dot(w, x)) * 180 / Math.PI;
+                    u = Turn(u, Unit(axis), angle);
+                    v = Turn(v, Unit(axis), angle);
+                }
+                else if (Dot(w, x) < 0) u = u * -1;
+                w = x;
+                members.Add(InDetailCraft(pts[i], pts[i + 1], u * offU + v * offV, v, profile));
+            }
+            return members;
+        }
+
+        /// <summary>Offset of the section from the input line and its axes, as member_frame in profiles.py.</summary>
+        private static (Vector3 off, Vector3 u, Vector3 v) Frame(Point3 start, Point3 end, DcProfile profile, string rotation,
+            double rotationOffset, string plane, double planeOffset, string depth, double depthOffset)
+        {
             var d = end - start;
             if (d.Length < 1e-9) throw new ArgumentException("Start and end point are equal.");
             var x = d * (1.0 / d.Length);
@@ -44,6 +86,13 @@ namespace Parametrus.DetailCraft
             var offF = dp == "FRONT" ? extF / 2 : dp == "BEHIND" ? -extF / 2 : 0;
             var off = Turn(l * (offL + planeOffset) + f * (offF + depthOffset), x, rotationOffset);
             v = Turn(v, x, rotationOffset);
+            return (off, Cross(v, x), v);
+        }
+
+        private static DcPlacement InDetailCraft(Point3 start, Point3 end, Vector3 off, Vector3 v, DcProfile profile)
+        {
+            var x = Unit(end - start);
+            var up = new Vector3(0, 0, 1);
 
             // DetailCraft's frame: v0 up (global X for a vertical member), u0 = v0 × x; its rotation turns v towards -u
             var v0 = Math.Abs(x.Z) > 0.999999 ? new Vector3(1, 0, 0) : Unit(up - x * x.Z);

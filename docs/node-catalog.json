@@ -16,7 +16,7 @@
   "hostGroups": [
     ["tekla.model.beam", "freecad.bim.beam", "blender.struct.beam", "detailcraft.struct.beam"],
     ["tekla.model.column", "freecad.bim.column", "blender.struct.column", "detailcraft.struct.column"],
-    ["tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam"],
+    ["tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam", "detailcraft.struct.polybeam"],
     ["tekla.model.contourplate", "freecad.bim.plate", "blender.struct.plate"],
     ["tekla.preset.plane", "freecad.preset.plane", "blender.preset.plane", "detailcraft.preset.plane"],
     ["tekla.preset.rotation", "freecad.preset.rotation", "blender.preset.rotation", "detailcraft.preset.rotation"],
@@ -578,7 +578,7 @@
       "keywords": "part bent polyline create",
       "host": "blender",
       "hidden": true,
-      "sameNodeInOtherHosts": ["tekla.model.polybeam", "freecad.bim.polybeam"],
+      "sameNodeInOtherHosts": ["tekla.model.polybeam", "freecad.bim.polybeam", "detailcraft.struct.polybeam"],
       "inputs": [
         {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Polybeam points"},
         {"index": 1, "name": "Chamfer Radius", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Arc radius at the inner points (0 = none)"},
@@ -1105,6 +1105,37 @@
       "state": {"deleteOnRemove": "1", "objects": ""}
     },
     {
+      "id": "detailcraft.struct.polybeam",
+      "name": "Poly Beam",
+      "category": "DetailCraft",
+      "subcategory": "Structure",
+      "description": "Creates/updates one straight beam per segment of a polyline (DetailCraft has no poly beam: no mitres, no arcs).",
+      "keywords": "part bent polyline create",
+      "host": "detailcraft",
+      "hidden": true,
+      "sameNodeInOtherHosts": ["tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam"],
+      "inputs": [
+        {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Polybeam points"},
+        {"index": 1, "name": "Chamfer Radius", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Arc radius at the inner points (0 = none)"},
+        {"index": 2, "name": "Profile", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "HEA300"}, "description": "Profile, e.g. HEA300, PL20*200"},
+        {"index": 3, "name": "Material", "type": "text", "tag": "str", "access": "item", "default": {"t": "str", "v": "S355JR"}, "description": "Material grade"},
+        {"index": 4, "name": "Class", "type": "text", "tag": "str", "access": "item", "optional": true, "default": {"t": "str", "v": "3"}, "description": "Class (color)"},
+        {"index": 5, "name": "Name", "type": "text", "tag": "str", "access": "item", "optional": true, "description": "Part name"},
+        {"index": 6, "name": "Part Prefix", "type": "text", "tag": "str", "access": "item", "optional": true, "description": "Part numbering prefix"},
+        {"index": 7, "name": "Assembly Prefix", "type": "text", "tag": "str", "access": "item", "optional": true, "description": "Assembly numbering prefix"},
+        {"index": 8, "name": "Finish", "type": "text", "tag": "str", "access": "item", "optional": true, "description": "Finish"},
+        {"index": 9, "name": "Position Plane", "type": "enum", "tag": "str", "values": ["MIDDLE", "LEFT", "RIGHT"], "access": "item", "optional": true, "default": {"t": "str", "v": "MIDDLE"}, "description": "LEFT, MIDDLE, RIGHT"},
+        {"index": 10, "name": "Plane Offset", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Offset of the plane position"},
+        {"index": 11, "name": "Rotation", "type": "enum", "tag": "str", "values": ["FRONT", "TOP", "BACK", "BELOW"], "access": "item", "optional": true, "default": {"t": "str", "v": "TOP"}, "description": "FRONT, TOP, BACK, BELOW"},
+        {"index": 12, "name": "Rotation Offset", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Additional rotation in degrees"},
+        {"index": 13, "name": "Position Depth", "type": "enum", "tag": "str", "values": ["MIDDLE", "FRONT", "BEHIND"], "access": "item", "optional": true, "default": {"t": "str", "v": "MIDDLE"}, "description": "MIDDLE, FRONT, BEHIND"},
+        {"index": 14, "name": "Depth Offset", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Offset of the depth position"},
+        {"index": 15, "name": "Run", "type": "boolean", "tag": "bool", "access": "item", "default": {"t": "bool", "v": "1"}, "description": "Create/update objects in FreeCAD (false = keep existing objects unchanged)"}
+      ],
+      "outputs": [{"index": 0, "name": "PolyBeam", "type": "DcMember", "access": "item", "description": "DetailCraft objects"}],
+      "state": {"deleteOnRemove": "1", "objects": ""}
+    },
+    {
       "id": "freecad.aet.bolts",
       "name": "Bolt Group",
       "category": "FreeCAD",
@@ -1283,7 +1314,7 @@
       "keywords": "part bent polyline create",
       "host": "freecad",
       "hidden": true,
-      "sameNodeInOtherHosts": ["tekla.model.polybeam", "blender.struct.polybeam"],
+      "sameNodeInOtherHosts": ["tekla.model.polybeam", "blender.struct.polybeam", "detailcraft.struct.polybeam"],
       "inputs": [
         {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Polybeam points"},
         {"index": 1, "name": "Chamfer Radius", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Arc radius at the inner points (0 = none)"},
@@ -1935,7 +1966,7 @@
       "subcategory": "Parts",
       "description": "Creates/updates a polybeam through points (mitred corners, optional arcs). Creates the objects in the host programs chosen with the buttons at the bottom of the node (default: every connected host).",
       "keywords": "part bent polyline create",
-      "sameNodeInOtherHosts": ["tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam"],
+      "sameNodeInOtherHosts": ["tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam", "detailcraft.struct.polybeam"],
       "inputs": [
         {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Polybeam points"},
         {"index": 1, "name": "Chamfer Radius", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Arc radius at the inner points (0 = none)"},
@@ -4934,7 +4965,7 @@
       "keywords": "part bent polyline create",
       "host": "tekla",
       "hidden": true,
-      "sameNodeInOtherHosts": ["freecad.bim.polybeam", "blender.struct.polybeam"],
+      "sameNodeInOtherHosts": ["freecad.bim.polybeam", "blender.struct.polybeam", "detailcraft.struct.polybeam"],
       "inputs": [
         {"index": 0, "name": "Points", "type": "point", "tag": "pt", "access": "list", "required": true, "description": "Polybeam points"},
         {"index": 1, "name": "Chamfer Radius", "type": "number", "tag": "num", "access": "item", "optional": true, "default": {"t": "num", "v": "0"}, "description": "Arc radius at the inner points (0 = none)"},
