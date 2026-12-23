@@ -35,7 +35,7 @@ node graph, and the graph builds the model.
 - **You decide when the model changes.** By default the [MCP tools](docs/AGENT-MCP.md) edit graphs only: the agent previews a
   change first, and a graph that writes into a model is not solved after an agent's change until you press F5.
 - **Quick single changes too, if you allow them.** For "set the selected beams to HEA240" the agent can change the model
-  directly. This is off by default, can ask you before every change, and leaves parts made by a graph alone.
+  directly. This is off by default, asks once per request (or never, in YOLO mode), and leaves parts made by a graph alone.
 - **Testable without a CAD program.** The agent can validate the graph and check the computed values first.
 - **Reversible.** Undo in the editor, and a version history for saved graphs.
 

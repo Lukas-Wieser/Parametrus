@@ -49,7 +49,8 @@ namespace Parametrus.Editor.Avalonia
             var panel = new StackPanel { Spacing = 8, Width = 620 };
             panel.Children.Add(new TextBlock
             {
-                Text = $"An AI agent wants to change {c.Parts} part(s) in {c.Host}" + (c.Deletes > 0 ? $" and delete {c.Deletes} of them" : "") + ".",
+                Text = c.Deletes == c.Parts ? $"An AI agent wants to delete {c.Parts} part(s) in {c.Host}."
+                    : $"An AI agent wants to change {c.Parts} part(s) in {c.Host}" + (c.Deletes > 0 ? $", {c.Deletes} of them will be deleted" : "") + ".",
                 FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
             });
             panel.Children.Add(new TextBlock { Text = "Model: " + c.Model, TextWrapping = TextWrapping.Wrap });

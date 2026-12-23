@@ -53,7 +53,7 @@ Claude Desktop (`claude_desktop_config.json`):
 | `--no-live` | Do not use the project open in a running editor. |
 | `--file <graph.prmtrs>` | Graph used when a tool call gives no `file`. |
 | `--apply-mode propose` (default) | `graph_patch` writes only after a preview: preview returns diff, validation and a proposal token; writing needs that token and the same operations. The user sees the diff in the client's tool-call confirmation. |
-| `--apply-mode direct` | `graph_patch` with `apply=true` writes at once. |
+| `--apply-mode direct` | `graph_patch` writes at once. |
 | `--read-only` | No tool changes files. |
 | `--allow-scripts` | Allow solving graphs with C#/Python script nodes (`node_output`, `graph_validate solve`). Off by default: their code would run inside the server. |
 
@@ -63,7 +63,7 @@ is saved before every change.
 ## Context prompt
 
 On `initialize` the server sends an `instructions` text (clients put it into the model's prompt): role ("you are working in Parametrus"),
-units, the workflow (docs_read → graph_get → catalog → patch preview/apply → validate + node_output), the active apply mode,
+units, the workflow (docs_read → graph_get → catalog → graph_preview → graph_patch → validate + node_output), the active apply mode,
 the allowed folders and the default file, and what is not available (baking, script solving). The embedded agent will build
 its system prompt from the same text plus the open file and node types.
 
@@ -78,9 +78,9 @@ its system prompt from the same text plus the open file and node types.
 | `graph_validate` | Like `parametrus-cli validate` (`solve`, `host`, `check_scripts`). |
 | `node_output` | Solve without CAD program and show what nodes compute. |
 | `graph_new` | Create an empty graph file. |
-| `graph_patch` | Change a graph with small operations; see below. |
+| `graph_preview`, `graph_patch` | Preview and write a change of a graph with small operations; see below. |
 | `history_list`, `history_diff`, `history_restore` | Versions of the file, differences, take a change back. |
-| `model_get`, `model_select`, `model_patch` | Quick single actions on the model in Tekla, FreeCAD or Blender without a graph; off by default, see *Direct model changes*. |
+| `model_get`, `model_select`, `model_preview`, `model_patch`, `model_delete` | Quick single actions on the model in Tekla, FreeCAD or Blender without a graph; off by default, see *Direct model changes*. |
 
 Solving for the agent (`node_output`, `graph_validate solve`) is a normal solve on a **separate copy** of the file with every
 node that talks to a host program switched off, also inside custom nodes (Tekla/FreeCAD/Blender nodes, bake and Get Property nodes, unknown nodes).
@@ -108,6 +108,7 @@ show the code to the user; scripts run with the user's rights inside Parametrus.
 Operations: `add_node`, `remove_node`, `set_node`, `set_input`, `set_state`, `connect`, `disconnect`, `add_group`,
 `set_group`, `remove_group`, `arrange`. Nodes are addressed by id, by an alias from an earlier `add_node`, or by a unique label; ports by name
 or index. Values: `5`, `"text"`, `true`, `[1,2,3]`, `[[1,2],[3]]` (branches), `"pt:0;0;0"` (typed: `pt vec iv line pln num int bool`).
+`graph_preview` takes the same `ops` and writes nothing; it returns the diff, the validation and the proposal token for `graph_patch`.
 A patch is all-or-nothing, runs on a copy, and is checked with the validator; a patch that adds errors is not written
 unless `allow_errors` is set. The result contains the diff, the validation, the ids of new nodes and, after writing,
 `undo_to` (version id for `history_restore`).
@@ -167,10 +168,10 @@ Tekla Open API, or the FreeCAD / Blender bridge. DetailCraft is not covered: Cad
 | Choice | Meaning |
 |---|---|
 | Off (default) | The agent can neither read nor change the model. |
-| On, you confirm every change | A dialog in the editor lists every change; *Apply* writes it. No answer within 120 seconds, Esc or closing the dialog = discarded. |
+| On, you confirm once per request | A dialog in the editor lists every change. *Allow this request* writes it and covers the follow-up calls (see below), *Only this change* writes just this one. No answer within 120 seconds, Esc or closing the dialog = discarded. |
 | On, small changes at once | Deleting anything and changes of more than 20 parts are still confirmed. |
 
-`--read-only` hides `model_patch`; reading and selecting follow the setting above.
+`--read-only` hides `model_preview`, `model_patch` and `model_delete`; reading and selecting follow the setting above.
 
 **Tools**
 
@@ -178,8 +179,9 @@ Tekla Open API, or the FreeCAD / Blender bridge. DetailCraft is not covered: Cad
   position (mm, global), box, attributes. `from_graph` = made by a graph, `section_fixed` = why profile and material cannot be changed,
   `component` = the Tekla component that made the part (it makes it again when it is updated).
 - `model_select` `{ids, host?}`: selects parts in the host program.
-- `model_patch` `{ops, apply?, proposal?, reason?, host?}`: first the preview (list of changes and a proposal token), then the same `ops` with
-  `apply: true` and the token. Written only if the same model is still open and the parts are unchanged since the preview, checked again
+- `model_preview` `{ops, approval?, host?}`: the list of changes and a proposal token; writes nothing.
+- `model_patch` `{ops, proposal, reason?, approval?, host?}` writes the same `ops`. `model_delete` `{ops, proposal, reason?, host?}` does the same for
+  ops with at least one `delete`; the other changes of the request may be in the same call. Written only if the same model is still open and the parts are unchanged since the preview, checked again
   after the confirmation.
 
 | `op` | Fields |
@@ -190,7 +192,33 @@ Tekla Open API, or the FreeCAD / Blender bridge. DetailCraft is not covered: Cad
 | `create_plate` | `outline`, `thickness`, `material?`, `name?`, `class?` |
 | `delete` | `ids` |
 
-At most 100 parts per call; refused while the editor solves. `host` is needed only when several programs are connected.
+At most 200 parts per call; refused while the editor solves. `host` is needed only when several programs are connected.
+
+### Fewer questions
+
+There are two places that ask: the editor (dialog above) and the AI program itself, before it calls a tool.
+
+**One confirmation per request.** The agent is told to put a whole request into one call. When it needs several, *Allow this request* covers
+them: the answer to the call contains an `approval` token that the agent passes on. The editor does not see the conversation, so it cannot check
+that a call really belongs to the same request; the approval is limited instead: the same host and model, only the kind of change that was shown
+(changing and/or creating parts; parts created under it may be changed), 10 minutes, 500 parts. Deleting is always asked again.
+The status bar shows *Request allowed*; a click ends it.
+
+**YOLO mode** (menu item *YOLO mode for this project…*): the agent changes the project and the model without questions, including deleting and large
+changes, and `graph_patch` needs no proposal for the open project.
+
+- Off by default; only the user can switch it on, in the editor. No tool of the agent does it.
+- Belongs to the project file together with the model that is open when it is switched on. With another model or project the editor asks as usual.
+- The status bar shows *YOLO mode*; one click switches it off. *Direct model changes: Off* and switching live access off win over it.
+- Kept in `%AppData%\Parametrus\yolo.json`, not in the project file, so a project from somebody else cannot bring it along. It survives a restart
+  when project and model are saved files; otherwise it ends with the editor.
+- Unchanged: parts made by a graph are locked, one undo step per call, the log (`allowed_by` = `dialog`, `request`, `direct` or `yolo`), new script code stays
+  blocked until the user allows it, and a graph that writes to the model is solved only by the user (F5).
+
+**Questions of the AI program.** Parametrus cannot switch these off, only say which tools are harmless: reading and preview tools are marked
+read-only, `model_delete` is marked destructive. In Claude Desktop set the tools to *Always allow* (settings of the connector, tool permissions, or in the question itself).
+For `model_delete` Claude may ask every time, also in YOLO mode; a request to delete is one call, so that is one question for up to 200 parts.
+After an update of Parametrus restart the AI program, because it reads the list of tools only at start.
 
 **Parts made by a graph are locked**, because the next solution would overwrite the change: parts of nodes in the open graph, and parts
 that carry a mark in the model, so they are recognised when their graph is not open. The mark is the owner tag of the bridge in FreeCAD and Blender, and the
