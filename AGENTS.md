@@ -226,7 +226,7 @@ them instead of creating new ones.
 
 ## Working on the code
 
-- Building and tests: see [README.md](README.md). `dotnet test tests/Parametrus.Cli.Tests` checks the catalogue, the
+- Building and tests: see [docs/BUILD.md](docs/BUILD.md). `dotnet test tests/Parametrus.Cli.Tests` checks the catalogue, the
   validator and all examples.
 - After adding or changing nodes, regenerate the catalogue (a test fails otherwise):
   `dotnet run --project src/Parametrus.Cli -- catalog -o docs/node-catalog.json`.
