@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Prototype: DetailCraft (CadCraft Studio) as host. No add-on inside DetailCraft: Parametrus talks to Studio's local
+    MCP server (Settings > DetailCraft > Assistants). Node logic from Parametrus.Bridge.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Parametrus.DetailCraft</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Parametrus.Core\Parametrus.Core.csproj" />
+    <ProjectReference Include="..\Parametrus.Bridge\Parametrus.Bridge.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

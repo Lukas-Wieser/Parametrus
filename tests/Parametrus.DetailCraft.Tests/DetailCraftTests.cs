@@ -1,0 +1,292 @@
+// Copyright (c) 2026 Lukas Wieser
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Parametrus.Core.Data;
+using Parametrus.Core.Geometry;
+using Parametrus.Core.Graph;
+using Parametrus.Core.Hosting;
+using Parametrus.DetailCraft;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace Parametrus.DetailCraft.Tests
+{
+    /// <summary>Stand-in for CadCraft Studio's local MCP server with the member tools the client uses.</summary>
+    public sealed class FakeStudio : IDisposable
+    {
+        private readonly HttpListener _http = new HttpListener();
+        public readonly Dictionary<string, JsonObject> Members = new Dictionary<string, JsonObject>();
+        public readonly List<string> Calls = new List<string>();
+        public string Token = "secret", Session = "s1";
+        public string ConnectFile { get; } = Path.Combine(Path.GetTempPath(), "parametrus-dc-" + Guid.NewGuid().ToString("N") + ".json");
+        private int _next;
+
+        public FakeStudio()
+        {
+            var l = new TcpListener(IPAddress.Loopback, 0);
+            l.Start();
+            var port = ((IPEndPoint)l.LocalEndpoint).Port;
+            l.Stop();
+            _http.Prefixes.Add($"http://127.0.0.1:{port}/");
+            _http.Start();
+            File.WriteAllText(ConnectFile, new JsonObject { ["url"] = $"http://127.0.0.1:{port}/mcp", ["token"] = Token }.ToJsonString());
+            Task.Run(Serve);
+        }
+
+        private async Task Serve()
+        {
+            while (_http.IsListening)
+            {
+                HttpListenerContext c;
+                try { c = await _http.GetContextAsync(); } catch { return; }
+                var req = JsonNode.Parse(new StreamReader(c.Request.InputStream).ReadToEnd());
+                var method = (string)req["method"];
+                JsonObject answer;
+                if (c.Request.Headers["Authorization"] != "Bearer " + Token) { c.Response.StatusCode = 401; answer = new JsonObject(); }
+                else if (method == "initialize") { c.Response.Headers["Mcp-Session-Id"] = Session; answer = new JsonObject { ["result"] = new JsonObject() }; }
+                else if (c.Request.Headers["Mcp-Session-Id"] != Session) { c.Response.StatusCode = 404; answer = new JsonObject { ["error"] = new JsonObject { ["message"] = "This session has ended" } }; }
+                else answer = new JsonObject { ["result"] = Tool((string)req["params"]["name"], (JsonObject)req["params"]["arguments"]) };
+                var bytes = Encoding.UTF8.GetBytes(answer.ToJsonString());
+                c.Response.ContentType = "application/json";
+                c.Response.OutputStream.Write(bytes, 0, bytes.Length);
+                c.Response.Close();
+            }
+        }
+
+        private JsonObject Tool(string name, JsonObject a)
+        {
+            var preview = a["preview"]?.GetValue<bool>() == true;
+            Calls.Add(name + (preview ? "?" : ""));
+            JsonObject Ok(JsonNode data) => new JsonObject { ["structuredContent"] = data };
+            JsonObject Fail(string message) => new JsonObject { ["isError"] = true, ["structuredContent"] = new JsonObject { ["error"] = new JsonObject { ["message"] = message } } };
+            switch (name)
+            {
+                case "detail_app_info": return Ok(new JsonObject { ["name"] = "Untitled" });
+                case "detail_member_add":
+                    var id = "m" + ++_next;
+                    Members[id] = (JsonObject)a.DeepClone();
+                    return Ok(new JsonObject { ["id"] = id, ["mark"] = "b" + _next });
+                case "detail_member_set":
+                    var key = (string)a["id"];
+                    if (!Members.TryGetValue(key, out var m)) return Fail($"No member \"{key}\".");
+                    if (!preview) foreach (var kv in a) if (kv.Key != "id") m[kv.Key] = kv.Value.DeepClone();
+                    var d = new JsonObject { ["id"] = key, ["type"] = m["type"].DeepClone(), ["profile"] = m["profile"].DeepClone(), ["start"] = m["start"].DeepClone(), ["end"] = m["end"].DeepClone() };
+                    return Ok(preview ? new JsonObject { ["preview"] = true, ["would"] = d } : d);
+                case "detail_member_delete":
+                    foreach (var i in (JsonArray)a["ids"]) Members.Remove((string)i);
+                    return Ok(new JsonObject());
+            }
+            return Fail("Unknown tool " + name);
+        }
+
+        public void Dispose()
+        {
+            _http.Close();
+            try { File.Delete(ConnectFile); } catch { }
+        }
+    }
+
+    public sealed class DetailCraftTests : IDisposable
+    {
+        private readonly FakeStudio _studio = new FakeStudio();
+
+        static DetailCraftTests()
+        {
+            NodeRegistry.Register(typeof(Node).Assembly);
+            NodeRegistry.Register(typeof(DetailCraftLibrary).Assembly);
+        }
+
+        public DetailCraftTests() => Use(_studio.ConnectFile);
+
+        private static void Use(string connectFile) => DetailCraftContext.Connection.Client = new DetailCraftClient(new StudioClient(connectFile));
+
+        public void Dispose() => _studio.Dispose();
+
+        private static void Set(Node n, string input, object value) => n.Inputs.First(i => i.Name == input).PersistentData = DataTree.FromItem(value);
+        private static string Messages(Node n) => string.Join(" | ", n.Messages.Select(m => m.ToString()));
+
+        private static (NodeGraph, Node) BeamGraph()
+        {
+            var g = new NodeGraph();
+            var n = g.Add(new DcBeamNode());
+            Set(n, "Start", new Point3(0, 0, 3000));
+            Set(n, "End", new Point3(5000, 0, 3000));
+            Set(n, "Profile", "IPE300");
+            return (g, n);
+        }
+
+        private static void Solve(NodeGraph g, Node n) { n.ExpireAndRequestSolve(); g.Solve(); }
+
+        [Fact]
+        public void Beam_IsCreatedOnce_ThenOnlyChangedWhenItsInputsChange()
+        {
+            var (g, n) = BeamGraph();
+            g.Solve();
+            var m = Assert.Single(_studio.Members).Value;
+            Assert.Equal("beam", (string)m["type"]);
+            Assert.Equal("IPE300", (string)m["profile"]);
+            Assert.Equal("S355JR", (string)m["material"]);
+            Assert.Equal("Beam 'b1'", n.Outputs[0].Data.AllData().Single().ToString());
+
+            Solve(g, n);
+            Assert.Single(_studio.Members);
+            Assert.DoesNotContain("detail_member_set", _studio.Calls);
+
+            Set(n, "Profile", "HEA200");
+            Solve(g, n);
+            Assert.Equal("HEA200", (string)Assert.Single(_studio.Members).Value["profile"]);
+            Assert.Contains("detail_member_set", _studio.Calls);
+        }
+
+        [Fact]
+        public void AMemberThatNoLongerMatches_IsNeitherChangedNorDeleted()
+        {
+            var (g, n) = BeamGraph();
+            g.Solve();
+            var theirs = _studio.Members["m1"];
+            theirs["start"] = new JsonArray(0.0, 100.0, 3000.0);     // moved in DetailCraft, or another model
+
+            Set(n, "Profile", "HEA200");
+            Solve(g, n);
+            Assert.Equal(2, _studio.Members.Count);
+            Assert.Equal("IPE300", (string)theirs["profile"]);
+            Assert.Contains("left as it is", Messages(n));
+
+            _studio.Members["m2"]["end"] = new JsonArray(1.0, 2.0, 3.0);
+            ((INodeCommands)n).GetCommands().First(c => c.Name.StartsWith("Delete created")).Execute();
+            Assert.Equal(2, _studio.Members.Count);
+        }
+
+        [Fact]
+        public void DeleteCreatedObjects_RemovesThem_AlsoAfterSaveAndLoad()
+        {
+            var (g, n) = BeamGraph();
+            g.Solve();
+            var state = new Dictionary<string, string>();
+            n.WriteState(state);
+            Assert.DoesNotContain(";", state["objects"]);
+            var loaded = (DcBeamNode)g.Add(new DcBeamNode());
+            loaded.ReadState(state);
+            _studio.Session = "s2";                                  // Studio restarted: the client signs in again
+            ((INodeCommands)loaded).GetCommands().First(c => c.Name.StartsWith("Delete created")).Execute();
+            // the owner is remembered in the key, not in DetailCraft, so the loaded node deletes exactly that member
+            Assert.Empty(_studio.Members);
+        }
+
+        [Fact]
+        public void Column_UnknownProfile_AndNoStudio_AreReported()
+        {
+            var g = new NodeGraph();
+            var c = g.Add(new DcColumnNode());
+            Set(c, "Base", new Point3(0, 0, 0));
+            Set(c, "Profile", "C200x70x20x2");
+            g.Solve();
+            Assert.Empty(_studio.Members);
+            Assert.Contains("not available in DetailCraft", Messages(c));
+
+            Set(c, "Profile", "HEB300");
+            Solve(g, c);
+            var m = Assert.Single(_studio.Members).Value;
+            Assert.Equal("column", (string)m["type"]);
+            Assert.Equal(180.0, (double)m["rotation"]);              // same flange direction as Tekla
+
+            Use(_studio.ConnectFile + ".missing");
+            Solve(g, c);
+            Assert.Contains("preview only", Messages(c));
+        }
+
+        [Fact]
+        public void TekLaFilesLoadTheDetailCraftNodes() =>
+            Assert.Contains("detailcraft.struct.beam", HostNodes.Equivalents("tekla.model.beam"));
+
+        // expected values: the sections checked against DetailCraft's own geometry and profiles.py member_frame
+        [Theory]
+        [InlineData("IPE300", 0, 0, 3000, 5000, 0, 3000, "TOP", "MIDDLE", "BEHIND", 0, "top", 0)]
+        [InlineData("HEB300", 0, 0, 0, 0, 0, 3000, "TOP", "MIDDLE", "MIDDLE", 180, "middle", 0)]
+        [InlineData("HEA200", 0, 0, 0, 0, 0, 3000, "FRONT", "LEFT", "MIDDLE", 270, "top", 0)]
+        [InlineData("UPN200", 0, 0, 0, 4000, 3000, 0, "TOP", "MIDDLE", "MIDDLE", 180, "middle", 0)]
+        [InlineData("L100x10", 0, 0, 0, 3000, 0, 0, "TOP", "MIDDLE", "MIDDLE", 90, "middle", 0)]
+        public void Placement(string profile, double x0, double y0, double z0, double x1, double y1, double z1,
+            string rotation, string plane, string depth, double angle, string position, double shift)
+        {
+            var p = DcPlacement.Of(new Point3(x0, y0, z0), new Point3(x1, y1, z1), DetailCraftProfiles.Find(profile), rotation, 0, plane, 0, depth, 0);
+            Assert.Equal(angle, p.Rotation, 3);
+            Assert.Equal(position, p.Position);
+            Assert.Equal(z0 + shift, p.Start.Z, 3);
+        }
+
+        [Theory]
+        [InlineData("HE300A", "HEA300")]
+        [InlineData("U200", "UPN200")]
+        [InlineData("l 100x10", "EA100x100x10.0")]
+        [InlineData("CHS114.3x5", "CHS114.3x5.0")]
+        [InlineData("HFRHS100x5", "SHS100x100x5.0")]
+        [InlineData("CFRHS100x50x4", "CFRHS100x50x4.0")]
+        [InlineData("PL20*200", "PL20x200")]
+        public void ProfileNames(string parametrus, string detailCraft) => Assert.Equal(detailCraft, DetailCraftProfiles.Find(parametrus)?.Name);
+
+        [Fact]
+        public void ProfileSizes_AreThoseOfTheSharedTable()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!File.Exists(Path.Combine(dir.FullName, "Parametrus.sln"))) dir = dir.Parent;
+            var py = File.ReadAllText(Path.Combine(dir.FullName, "blender", "parametrus_bridge", "profiles.py"));
+            foreach (var series in new[] { "IPE", "HEA", "HEB", "UPN" })
+            {
+                var block = Regex.Match(py, "\"" + series + "\": \"\"\"(.*?)\"\"\"", RegexOptions.Singleline).Groups[1].Value;
+                var rows = Regex.Matches(block, @"^ +(\d+) +([\d.]+) +([\d.]+) ", RegexOptions.Multiline).Cast<Match>()
+                    .Select(r => (size: r.Groups[1].Value, h: double.Parse(r.Groups[2].Value, CultureInfo.InvariantCulture), b: double.Parse(r.Groups[3].Value, CultureInfo.InvariantCulture))).ToList();
+                Assert.NotEmpty(rows);
+                foreach (var (size, h, b) in rows)
+                {
+                    var p = DetailCraftProfiles.Find(series + size);
+                    Assert.True(p != null && p.H == h && p.B == b, series + size);
+                }
+            }
+        }
+
+        /// <summary>Only when CadCraft Studio runs with DetailCraft open and editing allowed (CADCRAFT_CONNECT_FILE).</summary>
+        [Fact]
+        public void Live_BeamAndColumn()
+        {
+            var file = Environment.GetEnvironmentVariable("CADCRAFT_CONNECT_FILE");
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) return;
+            Use(file);
+            var (g, beam) = BeamGraph();
+            var column = g.Add(new DcColumnNode());
+            Set(column, "Base", new Point3(0, 0, 0));
+            g.Solve();
+            Assert.True(beam.Outputs[0].Data.DataCount == 1, Messages(beam));
+            Assert.True(column.Outputs[0].Data.DataCount == 1, Messages(column));
+            var id = ((DcMember)beam.Outputs[0].Data.AllData().Single()).Id;
+
+            Set(beam, "Profile", "HEA200");
+            Set(beam, "Position Depth", PartDepth.BEHIND);
+            Solve(g, beam);
+            Assert.Equal(id, ((DcMember)beam.Outputs[0].Data.AllData().Single()).Id);
+            Assert.DoesNotContain("left as it is", Messages(beam));
+
+            foreach (var n in new[] { beam, column })
+            {
+                ((INodeCommands)n).GetCommands().First(c => c.Name.StartsWith("Delete created")).Execute();
+                Assert.Null(DetailCraftContext.Connection.LastError);
+            }
+        }
+    }
+}

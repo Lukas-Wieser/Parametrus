@@ -41,6 +41,7 @@ Parametrus.sln
 ├─ src/Parametrus.Bridge                   netstandard2.0  shared base for Python bridge hosts: TCP/JSON client, object tracking, node logic
 ├─ src/Parametrus.FreeCAD                  netstandard2.0  FreeCAD nodes (IDs/names only, logic from Parametrus.Bridge)
 ├─ src/Parametrus.Blender                  netstandard2.0  Blender nodes (IDs/names only, logic from Parametrus.Bridge)
+├─ src/Parametrus.DetailCraft              netstandard2.0  DetailCraft nodes (preview): beam, column via CadCraft Studio
 ├─ src/Parametrus.Editor                   net48 library   legacy WPF editor (no longer used by any launcher)
 ├─ src/Parametrus.Agent                    net8.0          agent tools: graph patch + diff, validate, outputs, version history (no UI)
 ├─ src/Parametrus.Mcp                      net8.0          parametrus-mcp: MCP server (stdio) on the agent tools (see docs/AGENT-MCP.md)
@@ -51,6 +52,7 @@ Parametrus.sln
 ├─ tests/Parametrus.Editor.Avalonia.Tests  net8.0          headless UI tests of the editor (Avalonia.Headless)
 ├─ tests/Parametrus.FreeCAD.Tests          net8.0          integration tests against a real FreeCAD (freecadcmd)
 ├─ tests/Parametrus.Blender.Tests          net8.0          integration tests against a real Blender (blender -b)
+├─ tests/Parametrus.DetailCraft.Tests      net8.0          against a stand-in for CadCraft Studio (+ one live test)
 ├─ tests/Parametrus.Cli.Tests              net8.0          node catalogue up to date, validator, all examples valid
 ├─ examples/                                          portal frame, beam from picked point, stair tower EXC2, host compatibility check
 ├─ examples/agents/                                   small commented examples of the file format
@@ -74,8 +76,9 @@ nodes change the model, extra commands in the *Solution* menu).
 | Tekla Structures | `Parametrus.Tekla` (`tekla.*`) | Tekla Open API (remoting) | Windows build (net48) only |
 | FreeCAD | `Parametrus.FreeCAD` (`freecad.*`) | ParametrusBridge add-on, TCP/JSON on 127.0.0.1:47800 | Windows, Linux |
 | Blender | `Parametrus.Blender` (`blender.*`) | parametrus_bridge add-on, TCP/JSON on 127.0.0.1:47801 | Windows, Linux |
+| DetailCraft (preview) | `Parametrus.DetailCraft` (`detailcraft.*`) | CadCraft Studio's local MCP server (no add-on) | Windows, Linux |
 
-Host selection: `--host tekla|freecad|blender`, otherwise the start window. Switch via *Solution → Host programs*
+Host selection: `--host tekla|freecad|blender|detailcraft`, otherwise the start window. Switch via *Solution → Host programs*
 (Parametrus restarts and reopens the current file).
 
 **Several hosts at once:** tick more than one program in the start window or pass `--host tekla,freecad,blender`. Every
@@ -92,6 +95,17 @@ FreeCAD and Blender also share `Parametrus.Bridge`: the node classes (Beam, Colu
 exist there once, generically; each host only declares `[Node("<host>.…")] class X : BridgeBeamNode<Obj, Binding> { }`.
 Both Python bridges speak the same protocol (commands `beam`, `column`, `plate`, `solid`, `boolean`, `list`, `details`, …;
 lengths always in mm). A new Python-capable host therefore only needs a bridge add-on and a binding class.
+
+### DetailCraft setup (preview)
+
+1. Start [CadCraft Studio](https://github.com/getcadcraft/cadcraft-studio), open DetailCraft and allow reading and
+   editing under *Settings > Assistants*. Nothing has to be installed: Parametrus finds the running Studio through its
+   `connect.json` (override with `CADCRAFT_CONNECT_FILE`).
+2. Start Parametrus with host DetailCraft (or `--host tekla,detailcraft`).
+
+So far only Beam, Beam from Line, Column, the position pickers and part attributes exist. Profiles come from
+DetailCraft's catalogue (IPE, HEA, HEB, UPN, equal angles, SHS/RHS/CHS and cold-formed hollow sections, flats); Class
+is not transferred. Parametrus only changes or deletes a member that still has the type and end points it was given.
 
 ### FreeCAD setup
 

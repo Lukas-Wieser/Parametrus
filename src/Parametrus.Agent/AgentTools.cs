@@ -250,7 +250,7 @@ namespace Parametrus.Agent
             var file = Resolve(a);
             var text = ReadText(file);
             var opt = new ValidationOptions { Host = Str(a, "host")?.ToLowerInvariant(), Solve = Bool(a, "solve", false), CheckScripts = Bool(a, "check_scripts", true) };
-            if (opt.Host != null && !NodeLibraries.Hosts.Contains(opt.Host)) throw new ToolException("host must be tekla, freecad or blender.");
+            if (opt.Host != null && !NodeLibraries.Hosts.Contains(opt.Host)) throw new ToolException("host must be tekla, freecad, blender or detailcraft.");
             var res = GraphValidator.Validate(text, opt);
             if (opt.Solve && res.Ok)
             {

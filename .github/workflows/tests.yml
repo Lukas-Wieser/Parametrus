@@ -25,7 +25,7 @@ jobs:
         run: |
           sed -i 's#<TargetFramework>net8.0</TargetFramework>#<TargetFramework>net10.0</TargetFramework>#' tests/*/*.csproj
           status=0
-          for p in Core Cli Agent FreeCAD Blender Editor.Avalonia; do
+          for p in Core Cli Agent FreeCAD Blender DetailCraft Editor.Avalonia; do
             echo "::group::Parametrus.$p.Tests"
             xvfb-run -a dotnet test tests/Parametrus.$p.Tests --nologo || status=1
             echo "::endgroup::"

@@ -29,6 +29,7 @@
     <ProjectReference Include="..\Parametrus.Editor.Avalonia\Parametrus.Editor.Avalonia.csproj" />
     <ProjectReference Include="..\Parametrus.FreeCAD\Parametrus.FreeCAD.csproj" />
     <ProjectReference Include="..\Parametrus.Blender\Parametrus.Blender.csproj" />
+    <ProjectReference Include="..\Parametrus.DetailCraft\Parametrus.DetailCraft.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Debug start from the IDE: build the MCP server (parametrus-mcp) too, so that "Help > Connect AI agent" finds it in

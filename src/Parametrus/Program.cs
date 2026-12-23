@@ -8,6 +8,7 @@
 using System;
 using System.Collections.Generic;
 using Parametrus.Blender;
+using Parametrus.DetailCraft;
 using Parametrus.Core.Hosting;
 using Parametrus.Editor.Avalonia;
 using Parametrus.FreeCAD;
@@ -40,6 +41,12 @@ namespace ParametrusApp
                 Id = "blender", Title = "Blender", Libraries = new[] { "Parametrus.Blender.dll" },
                 Description = "Steel parts and meshes in Blender – via the Parametrus Bridge addon (installed and updated by Parametrus).",
                 Create = () => { try { BlenderInstaller.EnsureInstalled(); } catch { } return new BlenderHost(); },
+            });
+            list.Add(new HostOption
+            {
+                Id = "detailcraft", Title = "DetailCraft (preview)", Libraries = new[] { "Parametrus.DetailCraft.dll" },
+                Description = "Beams and columns in DetailCraft (CadCraft Studio). In DetailCraft: Settings > Assistants, allow and tick Edit.",
+                Create = () => new DetailCraftHost(),
             });
 #if !NETFRAMEWORK
             if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))

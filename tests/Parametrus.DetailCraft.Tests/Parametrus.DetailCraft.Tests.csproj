@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Offline tests against a stand-in for CadCraft Studio's MCP server; one live test when Studio is running (CADCRAFT_CONNECT_FILE). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Parametrus.Core\Parametrus.Core.csproj" />
+    <ProjectReference Include="..\..\src\Parametrus.DetailCraft\Parametrus.DetailCraft.csproj" />
+  </ItemGroup>
+</Project>

@@ -23,7 +23,7 @@ namespace Parametrus.Bridge
     /// Connection to a Parametrus bridge addon running inside the host application (FreeCAD, Blender):
     /// one JSON request per line over TCP (127.0.0.1). Thread safe; reconnects automatically after the host was restarted.
     /// </summary>
-    public sealed class BridgeClient : IDisposable
+    public class BridgeClient : IDisposable
     {
         private readonly object _lock = new object();
         private TcpClient _tcp;
@@ -80,11 +80,12 @@ namespace Parametrus.Bridge
             _tcp = null; _reader = null; _writer = null;
         }
 
-        public void Dispose() { lock (_lock) Close(); }
+        public void Dispose() { Dispose(true); GC.SuppressFinalize(this); }
+        protected virtual void Dispose(bool disposing) { lock (_lock) Close(); }
 
         /// <summary>Sends a command and returns its result. Throws <see cref="BridgeException"/> for errors inside the host, IOException when not connected.</summary>
         /// <param name="progress">Progress of the Parametrus solution, shown by the host (optional, bridge 0.8.5).</param>
-        public JsonNode Call(string cmd, JsonObject args = null, JsonObject progress = null)
+        public virtual JsonNode Call(string cmd, JsonObject args = null, JsonObject progress = null)
         {
             lock (_lock)
             {

@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Parametrus.Bridge\Parametrus.Bridge.csproj" />
     <ProjectReference Include="..\Parametrus.FreeCAD\Parametrus.FreeCAD.csproj" />
     <ProjectReference Include="..\Parametrus.Blender\Parametrus.Blender.csproj" />
+    <ProjectReference Include="..\Parametrus.DetailCraft\Parametrus.DetailCraft.csproj" />
     <!-- built, not referenced (net48): copied next to the tool and loaded by reflection -->
     <ProjectReference Include="..\Parametrus.Tekla\Parametrus.Tekla.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net48" />
     <PackageReference Include="Tekla.Structures.Model" Version="$(TeklaVersion)" />
