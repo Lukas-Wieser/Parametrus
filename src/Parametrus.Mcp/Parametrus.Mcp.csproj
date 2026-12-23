@@ -32,4 +32,28 @@
     </ItemGroup>
     <Copy SourceFiles="@(TeklaNodesDllPublish)" DestinationFolder="$(PublishDir)hosts" SkipUnchangedFiles="true" Condition="Exists('%(TeklaNodesDllPublish.Identity)')" />
   </Target>
+  <!--
+    An AI client runs parametrus-mcp straight from this output folder and keeps its DLLs locked, so the next build could not
+    copy them (MSB3027). Windows does not allow overwriting a loaded DLL, but renaming it: move the old files aside before
+    the new ones are copied. A running server keeps the old code until the client restarts it; the *.old-* files are deleted
+    by a later build.
+  -->
+  <PropertyGroup>
+    <MoveOutputAside Condition="'$(MoveOutputAside)' == '' And '$(OS)' == 'Windows_NT'">true</MoveOutputAside>
+    <!-- "cannot delete": expected for the files the server still holds -->
+    <MSBuildWarningsAsMessages>$(MSBuildWarningsAsMessages);MSB3061</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+  <Target Name="MoveOutputAside" BeforeTargets="_CopyFilesMarkedCopyLocal" Condition="'$(MoveOutputAside)' == 'true'">
+    <PropertyGroup>
+      <_AsideStamp>$([System.DateTime]::Now.Ticks)</_AsideStamp>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AsideSource Include="$(OutDir)Parametrus*.dll;$(OutDir)parametrus-*.exe;$(OutDir)hosts\Parametrus*.dll" />
+    </ItemGroup>
+    <Move SourceFiles="@(_AsideSource)" DestinationFiles="@(_AsideSource->'%(FullPath).old-$(_AsideStamp)')" ContinueOnError="true" />
+    <ItemGroup>
+      <_AsideOld Include="$(OutDir)*.old-*;$(OutDir)hosts\*.old-*" />
+    </ItemGroup>
+    <Delete Files="@(_AsideOld)" ContinueOnError="true" />
+  </Target>
 </Project>

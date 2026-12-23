@@ -34,7 +34,7 @@
   <ItemGroup>
     <!-- Debug start from the IDE: build the MCP server (parametrus-mcp) too, so that "Help > Connect AI agent" finds it in
          src/Parametrus.Mcp/bin/<configuration>/net8.0. Nothing is referenced or copied into the editor output. -->
-    <ProjectReference Include="..\Parametrus.Mcp\Parametrus.Mcp.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net8.0" Condition="'$(ParametrusRelease)' != 'true'" />
+    <ProjectReference Include="..\Parametrus.Mcp\Parametrus.Mcp.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" SetTargetFramework="TargetFramework=net8.0" Private="false" Condition="'$(ParametrusRelease)' != 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
     <!-- Tekla-Bibliothek: Parametrus.Tekla.dll wird mitkopiert, die Tekla-DLLs selbst nicht (TeklaAssemblyResolver) -->

@@ -169,7 +169,9 @@ namespace Parametrus.Core.Mcp
             foreach (var dir in new[] { Path.Combine(appDir, "mcp"), appDir })
             {
                 var f = Path.Combine(dir, exe);
-                if (File.Exists(f)) { launch.Command = f; return launch; }
+                // a build copies the bare apphost of a referenced program next to the editor; without its dll it cannot start
+                bool stub = File.Exists(Path.Combine(dir, "parametrus-mcp.runtimeconfig.json")) && !File.Exists(Path.Combine(dir, "parametrus-mcp.dll"));
+                if (File.Exists(f) && !stub) { launch.Command = f; return launch; }
                 var dll = Path.Combine(dir, "parametrus-mcp.dll");
                 if (File.Exists(dll)) { launch.Command = "dotnet"; launch.Args.Add(dll); return launch; }
             }
