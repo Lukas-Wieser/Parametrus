@@ -567,7 +567,7 @@ namespace Parametrus.Cli
         {
             var g = res.Graph;
             if (g == null) return;
-            var off = new HashSet<Node>(g.Nodes.Where(n => n is MissingNode || n is MultiHostNode || n is Parametrus.Core.Hosting.IHostBakeNode || NodeLibraries.HostOf(n.Info) != null));
+            var off = new HashSet<Node>(AllNodes(g).Where(n => n is MissingNode || n is MultiHostNode || n is Parametrus.Core.Hosting.IHostBakeNode || NodeLibraries.HostOf(n.Info) != null));
             foreach (var n in off) n.Enabled = false;
             // nodes downstream of a switched off node get no data: their messages are not meaningful
             var after = new HashSet<Node>();
@@ -588,6 +588,10 @@ namespace Parametrus.Cli
             if (off.Count > 0)
                 res.Issues.Add(Info("solve", $"{off.Count} host node(s) switched off{(after.Count > 0 ? $", {after.Count} node(s) after them not checked" : "")}."));
         }
+
+        /// <summary>The nodes of a graph, also those inside its custom nodes.</summary>
+        public static IEnumerable<Node> AllNodes(NodeGraph g) =>
+            g.Nodes.SelectMany(n => n is ComponentNode c && c.InnerGraph != null ? new Node[] { n }.Concat(AllNodes(c.InnerGraph)) : new[] { n });
 
         // ---------------- helpers
 
