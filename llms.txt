@@ -11,7 +11,9 @@ Start with AGENTS.md: it describes the file format, the data model and the workf
 
 - [AGENTS.md](AGENTS.md): file format reference, value tags, wires, custom nodes, script nodes, host nodes, checklist
 - [docs/node-catalog.json](docs/node-catalog.json): every node with id, ports (index, name, type, default), state keys; generated from the code
-- [README.md](README.md): what Parametrus is, build, hosts, repository layout
+- [README.md](README.md): what Parametrus is, quick start, links to all docs
+- [docs/BUILD.md](docs/BUILD.md): build, tests, repository layout
+- [docs/HOSTS.md](docs/HOSTS.md): host programs, steel sections, placement rules
 - [docs/NODES.md](docs/NODES.md): node overview by category
 
 ## Examples
@@ -24,6 +26,7 @@ Start with AGENTS.md: it describes the file format, the data model and the workf
 
 ## Optional
 
+- [examples/carport.prmtrs](examples/carport.prmtrs): carport with two rows of posts (small real graph)
 - [examples/portal-frame.prmtrs](examples/portal-frame.prmtrs): portal frame
 - [examples/stair-tower-frame-exc2.prmtrs](examples/stair-tower-frame-exc2.prmtrs): large real graph (stair tower)
 - [src/Parametrus.Core/Serialization/GraphSerializer.cs](src/Parametrus.Core/Serialization/GraphSerializer.cs): reference implementation of the file format
