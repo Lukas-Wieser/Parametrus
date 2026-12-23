@@ -4,7 +4,7 @@
 structural modelling. Connect nodes, move a slider, and the model in **Tekla Structures**, **FreeCAD** or **Blender**
 follows.
 
-![The Parametrus editor: four sliders drive the nodes of a carport, with a 3D preview on the right](docs/images/editor-carport.png)
+![The Parametrus editor: four sliders drive the nodes of a carport, with a 3D preview and the data of the selected node on the right](docs/images/editor-carport.png)
 
 *Four sliders, 15 nodes, one carport: [`examples/carport.prmtrs`](examples/carport.prmtrs). The model it creates is in
 the first picture below.*
@@ -87,6 +87,13 @@ Setup, steel sections and placement rules: [docs/HOSTS.md](docs/HOSTS.md).
 | [.gh import and export](docs/GH-FILES.md) | What is converted and how |
 | [MCP server](docs/AGENT-MCP.md), [file format for agents](AGENTS.md) | Connecting an AI agent, writing `.prmtrs` files |
 | [Building](docs/BUILD.md) | Build, tests, Tekla versions, repository layout |
+
+## Support the project
+
+If this project is useful to you, you can support its development:
+[Buy me a coffee](https://buymeacoffee.com/lukas.wieser)
+
+<a href="https://buymeacoffee.com/lukas.wieser"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee: support this project" height="48"></a>
 
 ## Status
 
