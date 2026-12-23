@@ -476,7 +476,7 @@ namespace Parametrus.Editor.Avalonia
 
         private async Task StartYolo()
         {
-            if (!McpInstallView.LiveAllowed) { await Info("YOLO mode", "The agent may not work on the open project. Allow that first (Connect AI agent)."); return; }
+            if (!McpInstallView.LiveAllowed) { await Info("YOLO mode", "The agent may not work on the open project. Allow that first (menu AI agent)."); return; }
             var project = ProjectKey;
             var models = ModelActions.Hosts().Select(h => new Parametrus.Core.Modeling.YoloApproval { Project = project, Host = h.HostName, Model = h.ModelName() })
                 .Where(a => !string.IsNullOrEmpty(a.Model)).ToList();

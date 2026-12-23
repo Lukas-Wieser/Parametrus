@@ -15,7 +15,9 @@ agent panel (later phase) will use the same tools.
   script permission, and connects with *Connect*. The entry `parametrus` is **merged** into the program's settings file (other servers
   and settings stay), the old file is copied to `<file>.parametrus-backup-<time>` first (the last five are kept), and a file that is not
   valid JSON is left untouched. *Remove* takes the entry out again. For other programs the dialog shows the JSON entry and the
-  Claude Code command to copy. Restart the AI program afterwards.
+  Claude Code command to copy. Folders, apply mode, read-only and script permission are written into the program's entry: after
+  changing one, click *Update* and restart the AI program (Parametrus needs no restart). What takes effect at once (open project,
+  solving, changes in the model) is in the menu *AI agent*.
 - **Command line** (same code, also used by the installer): `parametrus-mcp install [--client claude-desktop|claude-desktop-store|claude-code|cursor|lm-studio|windsurf|all-detected] [--root <folder>]... [--apply-mode propose|direct] [--read-only] [--allow-scripts]`,
   `parametrus-mcp uninstall`, `parametrus-mcp status`, `parametrus-mcp config` (prints the JSON entry).
 - **Release package:** `mcp\parametrus-mcp.exe` (self-contained, no .NET runtime needed). The Windows installer has an unchecked
@@ -152,7 +154,7 @@ computer). The pipe name and a secret token are in `%AppData%\Parametrus\editor\
   after the agent read it (the agent reads again).
 - The editor decides about solving (setting *Solve after a change by the agent*): never when the graph writes to Tekla/FreeCAD/Blender
   (Run on) - the user presses F5. Script nodes the agent added or changed are blocked until the user allows them (right click).
-- The user switches live access off in AI agent > Connect AI agent ("The agent may work on the project open in this editor").
+- The user switches live access off in the menu *AI agent* ("Agent may work on the open project").
 - The open project is reachable even when it lies outside the shared folders; other files only inside them.
 
 Not in this step: version dialog in the editor, selection / errors / preview state of the open editor, the editor's own chat panel.

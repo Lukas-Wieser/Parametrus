@@ -115,8 +115,10 @@
       <MenuItem Header="_AI agent" SubmenuOpened="OnAgentMenuOpened">
         <MenuItem Header="_Connect AI agent (MCP)…" Click="OnConnectAgent" />
         <Separator />
-        <MenuItem x:Name="AgentLiveItem" Header="Agent may work on the _open project" ToggleType="CheckBox" Click="OnAgentLive" />
-        <MenuItem x:Name="AgentSolveItem" Header="_Solve after a change by the agent" ToggleType="CheckBox" Click="OnAgentSolve" />
+        <MenuItem x:Name="AgentLiveItem" Header="Agent may work on the _open project" ToggleType="CheckBox" Click="OnAgentLive"
+                  ToolTip.Tip="It sees unsaved changes; its changes can be undone with Ctrl+Z." />
+        <MenuItem x:Name="AgentSolveItem" Header="_Solve after a change by the agent" ToggleType="CheckBox" Click="OnAgentSolve"
+                  ToolTip.Tip="Never when the graph writes to Tekla, FreeCAD or Blender: press F5 yourself." />
         <Separator />
         <!-- the one place for what the agent may do in the model: off / ask / small changes (all projects), YOLO (this project) -->
         <MenuItem Header="In the model (Tekla, FreeCAD, Blender):" IsEnabled="False" />

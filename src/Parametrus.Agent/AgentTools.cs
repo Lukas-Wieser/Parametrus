@@ -488,7 +488,7 @@ namespace Parametrus.Agent
                 text = IsLive(file) ? null : File.ReadAllText(file);   // null: the editor draws what it shows, with its solved values
             }
             if (_opt.Live == null || LiveInfo() == null)
-                throw new ToolException("A picture needs a running Parametrus editor with live access (AI agent > Connect AI agent). Without it use graph_get: x, y, w, h and 'layout' describe the arrangement.");
+                throw new ToolException("A picture needs a running Parametrus editor with live access (menu AI agent). Without it use graph_get: x, y, w, h and 'layout' describe the arrangement.");
 
             var req = new JsonObject { ["numbers"] = Bool(a, "numbers", true), ["max_width"] = Int(a, "max_width", 1600) };
             if (text != null) req["text"] = text;
@@ -620,7 +620,7 @@ namespace Parametrus.Agent
             if (li == null) { o["editor"] = "not running"; o["note"] = "No Parametrus editor was found. Work on .prmtrs files in the allowed folders."; return o; }
             o["editor"] = "running";
             o["live_access"] = li.Enabled;
-            if (!li.Enabled) { o["note"] = "The user switched live access off (AI agent > Connect AI agent in the editor). Work on files."; return o; }
+            if (!li.Enabled) { o["note"] = "The user switched live access off (menu AI agent in the editor). Work on files."; return o; }
             o["file"] = li.File ?? UntitledToken;
             o["saved"] = li.File != null;
             o["unsaved_changes"] = li.Dirty;
