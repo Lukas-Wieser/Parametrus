@@ -208,6 +208,68 @@ namespace Parametrus.Core.Tests
         }
 
         [Fact]
+        public void AutoConnect_leaves_a_working_entry_alone_and_repairs_one_that_cannot_start()
+        {
+            var c = Desktop();
+            var old = Path.Combine(_home, "old", "parametrus-mcp.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(old));
+            File.WriteAllText(old, "");
+            McpInstaller.Install(c, Launch(old), new McpSettings { Root = "/graphs" });
+            Assert.Null(McpInstaller.Broken(c));
+            Assert.Empty(McpInstaller.AutoConnect(Launch("/new/parametrus-mcp"), new McpSettings(), P()));
+            File.Delete(old);
+            Assert.Contains("parametrus-mcp.exe", McpInstaller.Broken(c));
+            Assert.Single(McpInstaller.AutoConnect(Launch("/new/parametrus-mcp"), new McpSettings(), P()));
+            Assert.Equal(McpStatus.Installed, McpInstaller.Status(c, Launch("/new/parametrus-mcp")));
+        }
+
+        private McpLaunch Build(string content)
+        {
+            var dir = Path.Combine(_home, "build");
+            Directory.CreateDirectory(Path.Combine(dir, "hosts"));
+            File.WriteAllText(Path.Combine(dir, "parametrus-mcp.dll"), content);
+            File.WriteAllText(Path.Combine(dir, "hosts", "a.dll"), content);
+            var l = new McpLaunch { Command = "dotnet" };
+            l.Args.Add(Path.Combine(dir, "parametrus-mcp.dll"));
+            return l;
+        }
+
+        [Fact]
+        public void The_server_copy_is_replaced_only_by_a_build_that_starts()
+        {
+            var copy = Path.Combine(_home, "copy");
+            var dll = Path.Combine(copy, "parametrus-mcp.dll");
+
+            var broken = McpServerCopy.Prepare(Build("1"), copy, l => "boom");
+            Assert.False(broken.Launch.Found);
+            Assert.Contains("boom", broken.Problem);
+            Assert.False(File.Exists(dll));
+
+            var first = McpServerCopy.Prepare(Build("one"), copy, l => null);
+            Assert.Null(first.Problem);
+            Assert.Equal(dll, first.Launch.Args.Single());
+            Assert.Equal("one", File.ReadAllText(Path.Combine(copy, "hosts", "a.dll")));
+
+            var bad = McpServerCopy.Prepare(Build("two!"), copy, l => l.Args[0] == dll ? null : "boom");
+            Assert.Equal(dll, bad.Launch.Args.Single());
+            Assert.Contains("boom", bad.Problem);
+            Assert.Equal("one", File.ReadAllText(dll));
+
+            Assert.Null(McpServerCopy.Prepare(Build("three"), copy, l => null).Problem);
+            Assert.Equal("three", File.ReadAllText(dll));
+            Assert.Equal(dll, McpServerCopy.Expected(Build("three"), copy).Args.Single());
+        }
+
+        [Fact]
+        public void A_released_server_is_not_copied_and_the_self_test_names_the_reason()
+        {
+            var copy = Path.Combine(_home, "copy");
+            var p = McpServerCopy.Prepare(Launch(Path.Combine(_home, "missing-server")), copy);
+            Assert.Contains("could not be started", p.Problem);
+            Assert.False(Directory.Exists(copy));
+        }
+
+        [Fact]
         public void Snippet_is_the_entry_for_clients_that_are_not_supported()
         {
             var s = McpInstaller.Snippet(Launch(), new McpSettings { Root = "/g" });
