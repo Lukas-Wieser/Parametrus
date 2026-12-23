@@ -311,7 +311,7 @@ namespace Parametrus.Agent
         private void RequireScriptConsent(NodeGraph g)
         {
             if (_opt.AllowScripts || g == null) return;
-            var scripts = g.Nodes.Where(n => n.Info != null && n.Info.Id.StartsWith("script.")).ToList();
+            var scripts = GraphValidator.AllNodes(g).Where(n => n.Info != null && n.Info.Id.StartsWith("script.")).ToList();
             if (scripts.Count > 0)
                 throw new ToolException($"The graph has {scripts.Count} script node(s). Solving runs their C#/Python code inside this server, so it is off by default. " +
                                         "The user can allow it by starting the server with --allow-scripts. graph_validate without solve still compiles and checks the code.");

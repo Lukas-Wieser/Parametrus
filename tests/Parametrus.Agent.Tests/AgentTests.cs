@@ -11,6 +11,8 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using Parametrus.Agent;
 using Parametrus.Core.Serialization;
+using Parametrus.Core.Nodes;
+using Parametrus.Core.Graph;
 using Parametrus.Mcp;
 using Xunit;
 
@@ -232,6 +234,44 @@ namespace Parametrus.Agent.Tests
                 Assert.True((bool)o["solved"]);
                 Assert.DoesNotContain(((JsonArray)o["nodes"]).OfType<JsonObject>(), n => (string)n["type"] == "tekla.model.beam");
                 Assert.Contains("switched off", o["validation"].ToJsonString());
+            }
+        }
+
+        /// <summary>A graph file whose only node is a custom node with one node of the given type inside.</summary>
+        private static void WriteCustomNodeGraph(string file, string innerType)
+        {
+            Parametrus.Cli.NodeLibraries.RegisterAll();
+            var inner = new NodeGraph();
+            inner.Add(NodeRegistry.Create(innerType));
+            var def = new ComponentDefinition { Id = "custom.probe.abc123", Name = "Probe", Graph = GraphSerializer.Serialize(inner) };
+            var outer = new NodeGraph();
+            outer.Add(new ComponentNode(def));
+            File.WriteAllText(file, GraphSerializer.Serialize(outer));
+        }
+
+        [Fact]
+        public void Solving_never_runs_host_nodes_inside_custom_nodes()
+        {
+            using (var d = new TempDir())
+            {
+                var file = Path.Combine(d.Path, "c.prmtrs");
+                WriteCustomNodeGraph(file, "freecad.model.python");
+                var res = Parametrus.Cli.GraphValidator.Validate(File.ReadAllText(file), new Parametrus.Cli.ValidationOptions { Solve = true });
+                Parametrus.Cli.GraphValidator.SolveWithoutHost(res);
+                var custom = res.Graph.Nodes.OfType<ComponentNode>().Single();
+                Assert.False(Assert.Single(custom.InnerGraph.Nodes).Enabled);
+            }
+        }
+
+        [Fact]
+        public void Scripts_inside_custom_nodes_need_consent_too()
+        {
+            using (var d = new TempDir())
+            {
+                var t = Tools(d);
+                WriteCustomNodeGraph(Path.Combine(d.Path, "c.prmtrs"), "script.csharp");
+                var ex = Assert.ThrowsAny<Exception>(() => t.Call("node_output", Obj(@"{""file"":""c.prmtrs""}")));
+                Assert.Contains("--allow-scripts", ex.Message);
             }
         }
 
