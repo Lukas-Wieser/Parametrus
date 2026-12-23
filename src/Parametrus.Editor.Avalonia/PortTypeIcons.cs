@@ -88,7 +88,7 @@ namespace Parametrus.Editor.Avalonia
             if (ns.StartsWith("Tekla.Structures.Drawing", StringComparison.Ordinal))
                 return name.EndsWith("Drawing", StringComparison.Ordinal) ? PortTypeKind.Drawing
                     : name == "View" || name == "ViewBase" || name == "ContainerView" ? PortTypeKind.View : PortTypeKind.DrawingObject;
-            if (ns.StartsWith("Parametrus.FreeCAD", StringComparison.Ordinal) || ns.StartsWith("Parametrus.Blender", StringComparison.Ordinal) || ns.StartsWith("Parametrus.Bridge", StringComparison.Ordinal))
+            if (ns.StartsWith("Parametrus.FreeCAD", StringComparison.Ordinal) || ns.StartsWith("Parametrus.Blender", StringComparison.Ordinal) || ns.StartsWith("Parametrus.DetailCraft", StringComparison.Ordinal) || ns.StartsWith("Parametrus.Bridge", StringComparison.Ordinal))
                 return name.EndsWith("Object", StringComparison.Ordinal) ? PortTypeKind.HostObject : PortTypeKind.Generic;
             return PortTypeKind.Generic;
         }

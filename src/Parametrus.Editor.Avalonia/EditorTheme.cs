@@ -196,7 +196,7 @@ namespace Parametrus.Editor.Avalonia
                 case "Text": return "#3E5B7A";
                 case "Geometry": return "#2E6A73";
             }
-            if (category == "Model" || category.StartsWith("Tekla", StringComparison.Ordinal) || category.StartsWith("FreeCAD", StringComparison.Ordinal) || category.StartsWith("Blender", StringComparison.Ordinal))
+            if (category == "Model" || category.StartsWith("Tekla", StringComparison.Ordinal) || category.StartsWith("FreeCAD", StringComparison.Ordinal) || category.StartsWith("Blender", StringComparison.Ordinal) || category == "DetailCraft")
                 return "#2E4F7A";
             return "#3C4043";
         }
@@ -218,7 +218,8 @@ namespace Parametrus.Editor.Avalonia
                 case "Model":
                 case "Tekla Model":
                 case "FreeCAD":
-                case "Blender": return Color.Parse("#3D8BFD");
+                case "Blender":
+                case "DetailCraft": return Color.Parse("#3D8BFD");
                 case "Custom": return Color.Parse("#E8C547");
                 case "Script": return Color.Parse("#4EC9B0");
                 default: return Color.Parse("#8C99A6");
@@ -242,7 +243,8 @@ namespace Parametrus.Editor.Avalonia
                 case "Model":
                 case "Tekla Model":
                 case "FreeCAD":
-                case "Blender": return "▣";
+                case "Blender":
+                case "DetailCraft": return "▣";
                 case "Tekla Drawing": return "▤";
                 case "Custom": return "★";
                 case "Script": return "{}";
@@ -267,7 +269,8 @@ namespace Parametrus.Editor.Avalonia
                 case "Model":
                 case "Tekla Model":
                 case "FreeCAD":
-                case "Blender": return 8;
+                case "Blender":
+                case "DetailCraft": return 8;
                 case "Tekla Drawing": return 9;
                 default: return 10;
             }

@@ -33,18 +33,18 @@ namespace Parametrus.Core.Hosting
     {
         private static readonly List<string[]> Groups = new List<string[]>
         {
-            new[] { "tekla.model.beam", "freecad.bim.beam", "blender.struct.beam" },
-            new[] { "tekla.model.column", "freecad.bim.column", "blender.struct.column" },
-            new[] { "tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam" },
-            new[] { "tekla.model.contourplate", "freecad.bim.plate", "blender.struct.plate" },
-            new[] { "tekla.preset.plane", "freecad.preset.plane", "blender.preset.plane" },
-            new[] { "tekla.preset.rotation", "freecad.preset.rotation", "blender.preset.rotation" },
-            new[] { "tekla.preset.depth", "freecad.preset.depth", "blender.preset.depth" },
-            new[] { "tekla.preset.position", "freecad.preset.position", "blender.preset.position" },
-            new[] { "tekla.preset.class", "freecad.preset.class", "blender.preset.class" },
-            new[] { "tekla.model.beamfromline", "freecad.bim.beamfromline", "blender.struct.beamfromline" },
-            new[] { "tekla.part.attributes", "freecad.part.attributes", "blender.part.attributes" },
-            new[] { "tekla.part.positionsettings", "freecad.part.positionsettings", "blender.part.positionsettings" },
+            new[] { "tekla.model.beam", "freecad.bim.beam", "blender.struct.beam", "detailcraft.struct.beam" },
+            new[] { "tekla.model.column", "freecad.bim.column", "blender.struct.column", "detailcraft.struct.column" },
+            new[] { "tekla.model.polybeam", "freecad.bim.polybeam", "blender.struct.polybeam", "detailcraft.struct.polybeam" },
+            new[] { "tekla.model.contourplate", "freecad.bim.plate", "blender.struct.plate", "detailcraft.struct.plate" },
+            new[] { "tekla.preset.plane", "freecad.preset.plane", "blender.preset.plane", "detailcraft.preset.plane" },
+            new[] { "tekla.preset.rotation", "freecad.preset.rotation", "blender.preset.rotation", "detailcraft.preset.rotation" },
+            new[] { "tekla.preset.depth", "freecad.preset.depth", "blender.preset.depth", "detailcraft.preset.depth" },
+            new[] { "tekla.preset.position", "freecad.preset.position", "blender.preset.position", "detailcraft.preset.position" },
+            new[] { "tekla.preset.class", "freecad.preset.class", "blender.preset.class", "detailcraft.preset.class" },
+            new[] { "tekla.model.beamfromline", "freecad.bim.beamfromline", "blender.struct.beamfromline", "detailcraft.struct.beamfromline" },
+            new[] { "tekla.part.attributes", "freecad.part.attributes", "blender.part.attributes", "detailcraft.part.attributes" },
+            new[] { "tekla.part.positionsettings", "freecad.part.positionsettings", "blender.part.positionsettings", "detailcraft.part.positionsettings" },
             new[] { "tekla.model.getuda", "freecad.model.getprop", "blender.object.getprop" },
             new[] { "tekla.model.setuda", "freecad.model.setprop", "blender.object.setprop" },
             new[] { "tekla.model.facebolts", "freecad.aet.bolts" },
@@ -65,6 +65,7 @@ namespace Parametrus.Core.Hosting
         public static readonly IReadOnlyList<KeyValuePair<string, string>> KnownHosts = new[]
         {
             new KeyValuePair<string, string>("tekla.", "Tekla"), new KeyValuePair<string, string>("freecad.", "FreeCAD"), new KeyValuePair<string, string>("blender.", "Blender"),
+            new KeyValuePair<string, string>("detailcraft.", "DetailCraft"),
         };
 
         private const string MultiPrefix = "multi.";

@@ -28,11 +28,12 @@ namespace Parametrus.Cli
                 case "Parametrus.Tekla": return "tekla";
                 case "Parametrus.FreeCAD": return "freecad";
                 case "Parametrus.Blender": return "blender";
+                case "Parametrus.DetailCraft": return "detailcraft";
                 default: return null;
             }
         }
 
-        public static readonly string[] Hosts = { "tekla", "freecad", "blender" };
+        public static readonly string[] Hosts = { "tekla", "freecad", "blender", "detailcraft" };
 
         /// <summary>Problems while loading (e.g. Parametrus.Tekla.dll not found).</summary>
         public static List<string> Problems { get; } = new List<string>();
@@ -48,6 +49,7 @@ namespace Parametrus.Cli
                 NodeRegistry.Register(typeof(Parametrus.Scripting.ScriptNode).Assembly);
                 NodeRegistry.Register(typeof(Parametrus.FreeCAD.FreeCadLibrary).Assembly);
                 NodeRegistry.Register(typeof(Parametrus.Blender.BlenderLibrary).Assembly);
+                NodeRegistry.Register(typeof(Parametrus.DetailCraft.DetailCraftLibrary).Assembly);
                 RegisterTekla();
             }
         }

@@ -59,7 +59,8 @@ namespace Parametrus.Editor.Avalonia
                 case "Logic & Sets": return "Logic";
                 case "Tekla Model":
                 case "FreeCAD":
-                case "Blender": return ModelKey;
+                case "Blender":
+                case "DetailCraft": return ModelKey;
                 default: return Keys.Any(k => k.Key == category && k.Key != OtherKey) ? category : OtherKey;
             }
         }

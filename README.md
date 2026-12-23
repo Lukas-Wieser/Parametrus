@@ -3,7 +3,7 @@
 Visual programming for structural modelling. Parametrus is a node-graph editor with a data engine for lists and data trees
 that drives **Tekla Structures**, **FreeCAD** and **Blender** from the same graph: beams, columns, plates, bolts, welds,
 components, attributes and grids in the model, plus drawings (GA, single part, assembly, views, dimensions, marks,
-texts) in Tekla.
+texts) in Tekla. A [DetailCraft](#detailcraft-setup-prototype) host exists as a prototype (members and plates only).
 
 - One cross-platform app (Avalonia) for Windows and Linux, one active host per session
 - 219 built-in nodes (math, logic, lists, sets, trees, text, geometry, host nodes), see [docs/NODES.md](docs/NODES.md)
@@ -41,6 +41,7 @@ Parametrus.sln
 ├─ src/Parametrus.Bridge                   netstandard2.0  shared base for Python bridge hosts: TCP/JSON client, object tracking, node logic
 ├─ src/Parametrus.FreeCAD                  netstandard2.0  FreeCAD nodes (IDs/names only, logic from Parametrus.Bridge)
 ├─ src/Parametrus.Blender                  netstandard2.0  Blender nodes (IDs/names only, logic from Parametrus.Bridge)
+├─ src/Parametrus.DetailCraft              netstandard2.0  DetailCraft nodes (prototype): members and plates via CadCraft Studio
 ├─ src/Parametrus.Editor                   net48 library   legacy WPF editor (no longer used by any launcher)
 ├─ src/Parametrus.Agent                    net8.0          agent tools: graph patch + diff, validate, outputs, version history (no UI)
 ├─ src/Parametrus.Mcp                      net8.0          parametrus-mcp: MCP server (stdio) on the agent tools (see docs/AGENT-MCP.md)
@@ -51,6 +52,7 @@ Parametrus.sln
 ├─ tests/Parametrus.Editor.Avalonia.Tests  net8.0          headless UI tests of the editor (Avalonia.Headless)
 ├─ tests/Parametrus.FreeCAD.Tests          net8.0          integration tests against a real FreeCAD (freecadcmd)
 ├─ tests/Parametrus.Blender.Tests          net8.0          integration tests against a real Blender (blender -b)
+├─ tests/Parametrus.DetailCraft.Tests      net8.0          against a stand-in for CadCraft Studio (+ live tests)
 ├─ tests/Parametrus.Cli.Tests              net8.0          node catalogue up to date, validator, all examples valid
 ├─ examples/                                          portal frame, beam from picked point, stair tower EXC2, host compatibility check
 ├─ examples/agents/                                   small commented examples of the file format
@@ -74,8 +76,9 @@ nodes change the model, extra commands in the *Solution* menu).
 | Tekla Structures | `Parametrus.Tekla` (`tekla.*`) | Tekla Open API (remoting) | Windows build (net48) only |
 | FreeCAD | `Parametrus.FreeCAD` (`freecad.*`) | ParametrusBridge add-on, TCP/JSON on 127.0.0.1:47800 | Windows, Linux |
 | Blender | `Parametrus.Blender` (`blender.*`) | parametrus_bridge add-on, TCP/JSON on 127.0.0.1:47801 | Windows, Linux |
+| DetailCraft (prototype) | `Parametrus.DetailCraft` (`detailcraft.*`) | CadCraft Studio's local MCP server (no add-on) | Windows, Linux |
 
-Host selection: `--host tekla|freecad|blender`, otherwise the start window. Switch via *Solution → Host programs*
+Host selection: `--host tekla|freecad|blender|detailcraft`, otherwise the start window. Switch via *Solution → Host programs*
 (Parametrus restarts and reopens the current file).
 
 **Several hosts at once:** tick more than one program in the start window or pass `--host tekla,freecad,blender`. Every
@@ -92,6 +95,26 @@ FreeCAD and Blender also share `Parametrus.Bridge`: the node classes (Beam, Colu
 exist there once, generically; each host only declares `[Node("<host>.…")] class X : BridgeBeamNode<Obj, Binding> { }`.
 Both Python bridges speak the same protocol (commands `beam`, `column`, `plate`, `solid`, `boolean`, `list`, `details`, …;
 lengths always in mm). A new Python-capable host therefore only needs a bridge add-on and a binding class.
+
+### DetailCraft setup (prototype)
+
+1. Start [CadCraft Studio](https://github.com/getcadcraft/studio), open DetailCraft and allow reading and
+   editing under *Settings > Assistants*. Nothing has to be installed: Parametrus finds the running Studio through its
+   `connect.json` (override with `CADCRAFT_CONNECT_FILE`).
+2. Start Parametrus with host DetailCraft (or `--host tekla,detailcraft`).
+
+So far only Beam, Beam from Line, Column, Poly Beam (one straight beam per segment), Contour Plate, the position pickers and part attributes exist. Profiles come from
+DetailCraft's catalogue (IPE, HEA, HEB, UPN, equal angles, SHS/RHS/CHS and cold-formed hollow sections, flats). UPE and
+HEM are not in it: add a custom profile of the same name in DetailCraft once (the node's error message lists the sizes).
+Bolts, welds, connections and drawings have no nodes yet, and class is not transferred. Parametrus only changes or deletes a member that still has the type and end points it was given.
+
+**Contour plates.** A rectangle is an ordinary plate member. DetailCraft's assistant tools take no outline, so for any other
+shape also tick *Settings > Assistants > "Press buttons and take pictures of the window"*. Parametrus then draws the plate
+with DetailCraft's "Plate by outline" command and moves it into place (about 2 s per plate; the Properties panel must be
+visible, and the view is left looking from the top). This permission lets every connected assistant do anything you can do
+with the mouse, including saving and exporting. Without it, right-angled outlines are split into rectangles and other
+shapes are refused. Changing the shape of a drawn plate draws it anew, so holes or welds added to it by hand are lost;
+moving it keeps them. Chamfers are not applied.
 
 ### FreeCAD setup
 
@@ -185,9 +208,9 @@ load, a node ID of another host is mapped to the current one (`Parametrus.Core.H
 - Check file: `examples/host-compat-check.prmtrs` (expected bounding boxes in the text box). Verified by tests in FreeCAD
   and Blender; still to be compared in Tekla (sign of offsets, orientation of U/L sections, PL orientation).
 
-| Portal frame from the graph above in Blender | Stair tower EXC2 (`examples/stair-tower-frame-exc2.prmtrs`) in FreeCAD |
-|---|---|
-| ![Portal frame in Blender](docs/images/blender-portal.png) | ![Stair tower in FreeCAD](docs/images/stair-tower-freecad.png) |
+| Portal frame from the graph above in Blender | Stair tower EXC2 (`examples/stair-tower-frame-exc2.prmtrs`) in FreeCAD | Stair tower in DetailCraft (prototype, without bolts) |
+|---|---|---|
+| ![Portal frame in Blender](docs/images/blender-portal.png) | ![Stair tower in FreeCAD](docs/images/stair-tower-freecad.png) | ![Stair tower in DetailCraft](docs/images/stair-tower-detailcraft.png) |
 
 ## Linux
 
