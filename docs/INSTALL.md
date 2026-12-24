@@ -12,8 +12,20 @@ variable `PARAMETRUS_NO_UPDATE_CHECK=1`. *Update channel*: Stable (releases only
 Windows releases contain an installer (`parametrus-v<version>_win-x64-setup.exe`, Inno Setup, `installer/parametrus.iss`) that asks
 for **all users** (Program Files, admin rights) or **this user only** (`%LocalAppData%\Programs\Parametrus`, no admin rights).
 Close Parametrus before updating and start it after Tekla. The FreeCAD/Blender bridges are updated by Parametrus itself at the
-next start. Release: push a tag `vX.Y.Z` (`-beta.1` suffix = pre-release); the *Release* workflow builds zip, installer
-and `SHA256SUMS` as a draft release. Locally: `tools\make-release.ps1 -Version X.Y.Z`.
+next start.
+
+To make a stable release, run **Actions → Create release** on the default branch and select `patch`, `minor`, or
+`major`. The workflow increments the highest stable `vX.Y.Z` tag, commits the new version to `Directory.Build.props`,
+and pushes the commit and tag together. It builds the Windows zip, installer and `SHA256SUMS` as a draft GitHub Release;
+review and publish the draft to make it visible to the update checker.
+
+The Actions token needs permission to write repository contents, including the default branch and tags. Branch protection
+or tag rules can reject the push; the action does not bypass them. Token-authenticated pushes do not trigger ordinary
+push workflows (including CI), so check the release commit separately. If packaging fails after the tag is pushed, rerun
+the failed release job instead of starting another version bump.
+
+Alternatively, push a tag `vX.Y.Z` (or `vX.Y.Z-beta.1` for a pre-release) to use the existing *Release* workflow.
+This route does not update `Directory.Build.props`. Locally: `tools\make-release.ps1 -Version X.Y.Z`.
 
 ## Linux
 
