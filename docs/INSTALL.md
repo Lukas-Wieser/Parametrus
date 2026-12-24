@@ -15,17 +15,17 @@ Close Parametrus before updating and start it after Tekla. The FreeCAD/Blender b
 next start.
 
 To make a stable release, run **Actions → Create release** on the default branch and select `patch`, `minor`, or
-`major`. The workflow increments the highest stable `vX.Y.Z` tag, commits the new version to `Directory.Build.props`,
-and pushes the commit and tag together. It builds the Windows zip, installer and `SHA256SUMS` as a draft GitHub Release;
-review and publish the draft to make it visible to the update checker.
+`major`. The workflow increments the highest stable `vX.Y.Z` tag, tags the current commit of the default branch and
+builds the Windows zip, installer and `SHA256SUMS` from it as a draft GitHub Release; review and publish the draft to
+make it visible to the update checker. Do not create a second release by hand: the update check needs the installer
+of the draft.
 
-The Actions token needs permission to write repository contents, including the default branch and tags. Branch protection
-or tag rules can reject the push; the action does not bypass them. Token-authenticated pushes do not trigger ordinary
-push workflows (including CI), so check the release commit separately. If packaging fails after the tag is pushed, rerun
-the failed release job instead of starting another version bump.
+No version commit is made: the build takes its version from the tag, and `<Version>` in `Directory.Build.props` is only
+the default for local builds. If packaging fails after the tag is pushed, rerun the failed release job instead of
+starting another version bump.
 
 Alternatively, push a tag `vX.Y.Z` (or `vX.Y.Z-beta.1` for a pre-release) to use the existing *Release* workflow.
-This route does not update `Directory.Build.props`. Locally: `tools\make-release.ps1 -Version X.Y.Z`.
+Locally: `tools\make-release.ps1 -Version X.Y.Z`.
 
 ## Linux
 

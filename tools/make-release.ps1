@@ -11,8 +11,10 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 dotnet publish (Join-Path $root 'src\Parametrus\Parametrus.csproj') -c Release -f net48 -r win-x64 --self-contained false -p:Version=$Version -p:ParametrusRelease=true -o $out
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 # MCP server for AI agents (Claude Desktop, ...): self-contained single file in the folder "mcp" (no .NET runtime needed); AI agent > Connect AI agent (MCP) and the installer connect it
+# -m:1: parametrus-cli is built twice here (as reference of Parametrus.Agent and of the self-contained server); in parallel both write its
+# runtimeconfig.json at once and the publish fails with "used by another process"
 $mcp = Join-Path $out 'mcp'
-dotnet publish (Join-Path $root 'src\Parametrus.Mcp\Parametrus.Mcp.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$Version -o $mcp
+dotnet publish (Join-Path $root 'src\Parametrus.Mcp\Parametrus.Mcp.csproj') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$Version -m:1 -o $mcp
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish (parametrus-mcp) failed ($LASTEXITCODE)" }
 if (-not (Test-Path (Join-Path $mcp 'parametrus-mcp.exe'))) { throw 'parametrus-mcp.exe missing in the release' }
 $zip = Join-Path $root "publish\parametrus-v$($Version)_win-x64.zip"
