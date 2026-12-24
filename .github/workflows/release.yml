@@ -5,6 +5,12 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build and release
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -12,8 +18,12 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
@@ -22,19 +32,21 @@ jobs:
       - name: Build zip and installer
         shell: pwsh
         run: |
-          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $version = $env:RELEASE_TAG.TrimStart('v')
           $numeric = ($version -split '-')[0]
           ./tools/make-release.ps1 -Version $numeric
           # keep the full tag name (incl. -beta.1) in the file names
-          if ($version -ne $numeric) { Get-ChildItem publish -File | Where-Object Name -like "parametrus-v$numeric*" | Rename-Item -NewName { $_.Name -replace "parametrus-v$numeric", "parametrus-v$version" } }
+          if ($version -ne $numeric) { Get-ChildItem publish -File | Where-Object Name -like "parametrus-v$numeric*" | Rename-Item -NewName { $_.Name.Replace("parametrus-v$numeric", "parametrus-v$version") } }
           Get-ChildItem publish -File | Where-Object Name -ne 'SHA256SUMS' | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content publish/SHA256SUMS -Encoding ascii
       - name: Draft release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           draft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            publish/parametrus-v*_win-x64.zip
-            publish/parametrus-v*_win-x64-setup.exe
+            publish/parametrus-${{ inputs.tag || github.ref_name }}_win-x64.zip
+            publish/parametrus-${{ inputs.tag || github.ref_name }}_win-x64-setup.exe
             publish/SHA256SUMS
